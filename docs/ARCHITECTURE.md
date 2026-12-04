@@ -25,7 +25,7 @@ Route playback uses bounded UTF-8 GPX, rejects DTD/entity declarations before pa
 
 ## How launcher shortcuts are refreshed
 
-`AutomationShortcuts` keeps consent and one-use tokens on the main looper with `ControlCenter`. Turning shortcuts off or changing unattended approval revokes the old tokens immediately. One worker queries and updates Android’s `ShortcutManager`. App resume and shortcut launches can share a refresh already in progress.
+`AutomationShortcuts` keeps consent and one-use tokens on the main looper with `ControlCenter`. Turning shortcuts off or changing unattended approval revokes the old tokens immediately. One worker queries and updates Android’s `ShortcutManager`. App resume and shortcut launches can share a refresh already in progress. A shortcut launch hands the refresh to a private broadcast receiver so Android keeps the process active after the invisible activity finishes.
 
 The worker returns the tokens that Android installed. The main looper saves them only if consent and token use are still at the same revision. If either changed during publication, it discards the reply and refreshes the launcher again. This keeps a saved shortcut from regaining access after revocation. An ordinary resume preserves valid shortcuts and their tokens.
 
