@@ -49,7 +49,7 @@ internal object IntegrationClients {
         val array = JSONArray()
         clients.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name).put("token", it.token)
             .put("scopes", JSONArray(it.scopes.map { scope -> scope.name })).put("seq", it.lastSequence).put("time", it.lastEventTime)) }
-        try { check(prefs(context).edit().putString("values", array.toString()).commit()) }
+        try { prefs(context).commitChanges { putString("values", array.toString()) } }
         catch (failure: RuntimeException) { storageFailed = true; throw failure }
     }
 }

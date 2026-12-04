@@ -24,12 +24,18 @@ internal object RoutePlayback {
         RoutePlan(points, 1.4)
         val array = JSONArray()
         points.forEach { array.put(JSONArray().put(it.point.latitude).put(it.point.longitude).put(it.altitude)) }
-        check(prefs(context).edit().putString("points", array.toString()).putBoolean("enabled", false).commit())
+        prefs(context).commitChanges {
+            putString("points", array.toString())
+            putBoolean("enabled", false)
+        }
     }
     fun configure(context: Context, enabled: Boolean, speed: Double = 1.4) {
         require(speed.isFinite() && speed in 0.1..100.0)
         if (enabled) { requireNotNull(load(context)); }
-        check(prefs(context).edit().putBoolean("enabled", enabled).putFloat("speed", speed.toFloat()).commit())
+        prefs(context).commitChanges {
+            putBoolean("enabled", enabled)
+            putFloat("speed", speed.toFloat())
+        }
     }
-    fun clear(context: Context) { check(prefs(context).edit().clear().commit()) }
+    fun clear(context: Context) = prefs(context).commitChanges { clear() }
 }

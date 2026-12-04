@@ -5,6 +5,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
 import android.os.Build
+import dev.burixon.mockgps.commitChanges
 
 /** Uses only normal Developer Options test-provider APIs; Android supplies mock flags. */
 class AndroidProviderPort(context: Context) : ProviderPort {
@@ -15,7 +16,7 @@ class AndroidProviderPort(context: Context) : ProviderPort {
         MockProvider.entries.filter { journal.getBoolean(it.platformName, false) }.toSet()
 
     override fun markOwned(provider: MockProvider, owned: Boolean) {
-        check(journal.edit().putBoolean(provider.platformName, owned).commit()) { "Ownership persistence failed" }
+        journal.commitChanges("Ownership persistence failed") { putBoolean(provider.platformName, owned) }
     }
 
     @Suppress("DEPRECATION")
