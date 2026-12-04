@@ -60,16 +60,15 @@ class MainActivity : AppCompatActivity() {
     }
     private val featurePanels by lazy { FeaturePanels(this, ::render) }
     private val statusHandler = android.os.Handler(Looper.getMainLooper())
-    private val statusTick = object : Runnable {
-        override fun run() { updateStatusDescription(); statusHandler.postDelayed(this, 1000) }
-    }
+    private val statusTick = Runnable { updateStatusDescription() }
+    private var sourceSummary = ""
     private var generation = 0L
     private var resumed = false
     private var observing = false
     private val locationManager by lazy { getSystemService(LocationManager::class.java) }
     private val controlListener: () -> Unit = { runOnUiThread { if (resumed) render() } }
     private val locationListener = LocationListener { location ->
-        if (!State.isServiceRunning(this) && isGenuine(location)) {
+        if (observing && resumed && !ControlCenter.snapshot(this).desired && isGenuine(location)) {
             // Genuine location is deliberately held in memory, never in preferences.
             ControlCenter.observeGenuineFix(this, location.elapsedRealtimeNanos)
             locationMap.showGenuine(location.latitude, location.longitude)
@@ -217,6 +216,8 @@ class MainActivity : AppCompatActivity() {
             state.pendingAtElapsed != null -> getString(R.string.status_waiting)
             else -> getString(R.string.status_stopped)
         }
+        // Integration names come from private storage and change on control events only.
+        sourceSummary = ControlCenter.sourceStatus(this)
         updateStatusDescription()
         findViewById<MaterialButton>(R.id.autoButton).isChecked = state.mode != OperatingMode.FORCE_REAL
         findViewById<MaterialButton>(R.id.forceRealButton).isChecked = state.mode == OperatingMode.FORCE_REAL
@@ -268,20 +269,29 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.setupCard).isVisible = !ready
         findViewById<TextView>(R.id.setupDescription).setText(if (!hasLocationPermission()) R.string.setup_location else R.string.select_mock_app)
         locationMap.updateSelection()
-        if (running) stopLocationUpdates() else if (resumed) startLocationUpdates()
+        if (running) {
+            stopLocationUpdates()
+            locationMap.clearGenuine()
+        } else if (resumed) startLocationUpdates()
     }
 
     private fun updateStatusDescription() {
         val s = ControlCenter.snapshot(this)
         val parts = mutableListOf(if (ControlCenter.shortcutReviewPending(this)) getString(R.string.review_request_description) else s.displayStatus())
+        val now = SystemClock.elapsedRealtime()
         s.temporary?.let {
-            val seconds = ((it.endsAtElapsed - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 999) / 1000
+            val seconds = ((it.endsAtElapsed - now).coerceAtLeast(0) + 999) / 1000
             parts.add(getString(if (it.kind == dev.burixon.mockgps.core.OverrideKind.SIMULATE) R.string.timed_simulation_status else R.string.timed_stop_status, seconds / 60, seconds % 60))
         }
-        s.pendingAtElapsed?.let { parts.add(getString(R.string.delay_remaining, ((it - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 999) / 1000)) }
+        s.pendingAtElapsed?.let { parts.add(getString(R.string.delay_remaining, ((it - now).coerceAtLeast(0) + 999) / 1000)) }
         if (!s.desired) parts.add(ControlCenter.recoveryStatus())
-        parts.add(ControlCenter.sourceStatus(this))
+        parts.add(sourceSummary)
         findViewById<TextView>(R.id.statusDescription).text = parts.joinToString("\n")
+        statusHandler.removeCallbacks(statusTick)
+        val deadline = s.temporary?.endsAtElapsed ?: s.pendingAtElapsed
+        if (resumed && deadline != null && deadline > now) {
+            statusHandler.postDelayed(statusTick, (deadline - now - 1) % 1000 + 1)
+        }
     }
 
     private fun bindSwitch(view: CompoundButton, enabled: Boolean, action: (Boolean) -> Unit) {
@@ -442,14 +452,15 @@ class MainActivity : AppCompatActivity() {
 
     @SuppressLint("MissingPermission")
     private fun startLocationUpdates() {
-        if (observing || !resumed || State.isServiceRunning(this) || !hasLocationPermission()) return
+        if (observing || !resumed || ControlCenter.snapshot(this).desired || !hasLocationPermission()) return
         try {
+            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 2f, locationListener, Looper.getMainLooper())
+            observing = true
+            // Reporting a cached fix can notify observers synchronously and re-enter render().
             locationManager.getLastKnownLocation(LocationManager.GPS_PROVIDER)?.takeIf(::isGenuine)?.let {
                 ControlCenter.observeGenuineFix(this, it.elapsedRealtimeNanos)
                 locationMap.showGenuine(it.latitude, it.longitude)
             }
-            locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 2f, locationListener, Looper.getMainLooper())
-            observing = true
         } catch (_: SecurityException) {
             // Permission may change after the UI check.
         } catch (_: IllegalArgumentException) {
@@ -458,6 +469,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun stopLocationUpdates() {
+        if (!observing) return
         observing = false
         try { locationManager.removeUpdates(locationListener) } catch (_: SecurityException) { }
     }
@@ -482,7 +494,6 @@ class MainActivity : AppCompatActivity() {
         locationMap.view.onResume()
         resumed = true
         SessionDeadline.schedule(this, ControlCenter.snapshot(this))
-        statusHandler.post(statusTick)
         ControlCenter.addListener(controlListener)
         if (!AutomationShortcuts.publish(this) && AutomationShortcuts.enabled(this)) toast(R.string.shortcut_refresh_failed)
         if (hasWindowFocus()) {
