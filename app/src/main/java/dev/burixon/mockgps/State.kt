@@ -5,8 +5,6 @@ import android.content.Context
 /** Selected mock configuration only. Genuine location is ephemeral and never backed up. */
 object State {
     private fun prefs(context: Context) = context.getSharedPreferences("mock_configuration", Context.MODE_PRIVATE)
-    private var realLat: Double? = null
-    private var realLon: Double? = null
 
     fun migrate(context: Context) {
         val p = prefs(context)
@@ -36,14 +34,8 @@ object State {
     }
     fun getLat(context: Context): Double? = prefs(context).getString("lat", null)?.toDoubleOrNull()?.takeIf(::validLat)
     fun getLon(context: Context): Double? = prefs(context).getString("lon", null)?.toDoubleOrNull()?.takeIf(::validLon)
-    fun setRealLocation(@Suppress("UNUSED_PARAMETER") context: Context, lat: Double, lon: Double) {
-        if (validLat(lat) && validLon(lon)) { realLat = lat; realLon = lon }
-    }
-    fun getRealLat(@Suppress("UNUSED_PARAMETER") context: Context): Double? = realLat
-    fun getRealLon(@Suppress("UNUSED_PARAMETER") context: Context): Double? = realLon
     fun isServiceRunning(context: Context): Boolean = ControlCenter.snapshot(context).service == dev.burixon.mockgps.core.ServiceState.INJECTING
     fun isBroadcastEnabled(context: Context): Boolean = AutomationAccess.isEnabled(context)
-    fun setBroadcastEnabled(context: Context, enabled: Boolean) = ControlCenter.setIntegrationEnabled(context, enabled)
     fun setDrifting(context: Context, enabled: Boolean) {
         check(prefs(context).edit().putBoolean("drifting", enabled).commit())
         ControlCenter.changed(context)

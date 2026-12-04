@@ -12,11 +12,11 @@ internal data class LocationPreset(val id: String, val name: String, val point: 
 internal object LocationPresets {
     private var storageFailed = false
     private fun prefs(context: Context) = context.getSharedPreferences("location_presets", Context.MODE_PRIVATE)
-    fun all(context: Context): List<LocationPreset> {
+    fun all(context: Context): List<LocationPreset> = readStoredJson {
         check(!storageFailed)
         val values = JSONArray(prefs(context).getString("values", "[]"))
         require(values.length() <= 50)
-        return (0 until values.length()).map { index ->
+        (0 until values.length()).map { index ->
             val value = values.getJSONObject(index)
             LocationPreset(value.getString("id"), value.getString("name"),
                 Coordinates(value.getDouble("lat"), value.getDouble("lon")), value.optBoolean("automation", false))

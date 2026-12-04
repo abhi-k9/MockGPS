@@ -51,7 +51,7 @@ Save named locations from **Saved locations**. Automation can select only preset
 
 Set an optional **Maximum simulation duration** to stop and select Keep stopped after a session limit. The app distinguishes provider cleanup from observing a fresh non-mock fix in this app; it cannot verify other apps’ cached locations.
 
-Import a local UTF-8 GPX file under **Route playback**, then enable a constant playback speed. Routes support altitude and heading, run instead of drift, and stop at completion. Only one continuous track segment or route is accepted (2–2000 points, under 1 MiB). Importing or enabling playback stops the current session; it never starts injection. Each new session plays from the beginning.
+Import a local UTF-8 GPX file under **Route playback**, then enable a constant playback speed. Routes supply altitude and the current heading on each leg. Playback publishes a stationary fix at the final waypoint, then selects Force real. Only one continuous track segment or route is accepted (2–2000 points, under 1 MiB). Importing or enabling playback stops the current session; it never starts injection. Each new session plays from the beginning.
 
 Timers use elapsed time, so changing the clock does not change their duration. Allow **alarms and reminders** for precise expiry during sleep; otherwise Android may deliver expiry late. Before publishing a fix, the service checks elapsed deadlines regardless of alarm delivery. A stopped override may resume late while Android is asleep. Process death, reboot or application replacement cancels interrupted timers and keeps simulation stopped. See [timer behavior](docs/AUTOMATION.md#temporary-overrides).
 

@@ -171,11 +171,6 @@ class MockLocationService : Service() {
                 return
             }
             val frame = route?.at(SystemClock.elapsedRealtime() - routeStartedAt)
-            if (frame?.finished == true) {
-                ControlCenter.forceReal(this@MockLocationService)
-                EventHistory.record("ROUTE_COMPLETED")
-                return
-            }
             val result = engine.publish(MockFix(frame?.point ?: currentPoint(base), System.currentTimeMillis(),
                 SystemClock.elapsedRealtimeNanos(), altitudeMeters = frame?.altitude ?: 0.0,
                 speedMetersPerSecond = frame?.speed ?: 0f, bearingDegrees = frame?.bearing ?: 0f))
@@ -188,6 +183,12 @@ class MockLocationService : Service() {
                 ControlCenter.serviceInjected(this@MockLocationService, generation)
                 // A state listener may stop the session after a failed mandatory status update.
                 if (stopping || !foreground || generation < 0 || !ControlCenter.canRun(this@MockLocationService, generation)) return
+            }
+            // Both providers must accept the stationary endpoint before we report completion.
+            if (frame?.finished == true) {
+                ControlCenter.forceReal(this@MockLocationService)
+                EventHistory.record("ROUTE_COMPLETED")
+                return
             }
             handler.postDelayed(this, UPDATE_INTERVAL)
         }

@@ -87,6 +87,7 @@ internal class LocationMap(
     }
 
     fun clearGenuine() {
+        if (genuine == null) return
         genuine = null
         genuineSource?.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
     }

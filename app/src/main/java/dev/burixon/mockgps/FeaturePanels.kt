@@ -49,7 +49,6 @@ internal class FeaturePanels(private val activity: AppCompatActivity, private va
             activity.getString(if (value.automationAllowed) R.string.disallow_preset_automation else R.string.allow_preset_automation),
             activity.getString(R.string.delete))
         MaterialAlertDialogBuilder(activity).setTitle(value.name)
-            .setMessage(null as CharSequence?)
             .setItems(options) { _, index -> guarded {
                 when (index) {
                     0 -> check(ControlCenter.chooseLocation(activity, value.point.latitude, value.point.longitude))

@@ -61,6 +61,8 @@
     <string name="import_gpx">Import GPX route</string>
     <string name="enable_route">Enable route playback</string>
     <string name="disable_route">Disable route playback</string>
+    <string name="saved_route_unreadable">The saved route could not be read. Import a replacement or delete the saved route.</string>
+    <string name="confirm_delete_route">Delete the route from this device and stop the current session?</string>
     <string name="delete_route">Delete saved route</string>
     <string name="importing_route">Reading route…</string>
     <string name="route_imported">Route imported. Enable playback, return to Auto and start a session when ready.</string>
