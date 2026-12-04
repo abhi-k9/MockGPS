@@ -386,7 +386,9 @@ class ReadinessSafetyInstrumentationTest {
                 main { ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(original) == Stage.STOPPED }
             }
             main { app.registerActivityLifecycleCallbacks(observer) }
-            fun shortcut(name: String): Intent? = publishedShortcuts()["automation_$name"]?.intent?.let {
+            val manager = context.getSystemService(ShortcutManager::class.java)
+            publishedShortcuts()
+            fun shortcut(name: String): Intent? = manager.dynamicShortcuts.firstOrNull { it.id == "automation_$name" }?.intent?.let {
                 // LauncherApps adds NEW_TASK when starting a published shortcut.
                 Intent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -397,6 +399,10 @@ class ReadinessSafetyInstrumentationTest {
                 main { context.startActivity(launch) }
                 awaitCondition("The invisible activity must dispatch $action, not merely fail to launch") {
                     snapshot().let { it.generation > previous && it.readiness == expected }
+                }
+                awaitCondition("Background dispatch must replace the consumed shortcut") {
+                    val next = shortcut(action)?.getStringExtra("nonce")
+                    next != null && next != launch.getStringExtra("nonce")
                 }
                 instrumentation.waitForIdleSync()
                 assertEquals("Unattended $action must not expose the existing map", 0, main { mainStarts })
