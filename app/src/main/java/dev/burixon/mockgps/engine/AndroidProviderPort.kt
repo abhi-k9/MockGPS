@@ -1,6 +1,7 @@
 package dev.burixon.mockgps.engine
 
 import android.content.Context
+import android.location.Criteria
 import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
@@ -34,8 +35,8 @@ class AndroidProviderPort(context: Context) : ProviderPort {
         } else {
             manager.addTestProvider(
                 provider.platformName, false, false, false, false,
-                true, true, true, ProviderProperties.POWER_USAGE_LOW,
-                if (fine) ProviderProperties.ACCURACY_FINE else ProviderProperties.ACCURACY_COARSE
+                true, true, true, Criteria.POWER_LOW,
+                if (fine) Criteria.ACCURACY_FINE else Criteria.ACCURACY_COARSE
             )
         }
     }

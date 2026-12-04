@@ -131,11 +131,11 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.setupButton).setOnClickListener { setupPrerequisites() }
         findViewById<View>(R.id.autoButton).setOnClickListener { ControlCenter.selectAuto(this); render() }
-        findViewById<View>(R.id.forceRealButton).setOnClickListener { ControlCenter.forceReal(this); render() }
+        findViewById<View>(R.id.forceRealButton).setOnClickListener { stopFromControls(); render() }
         toggle.setOnClickListener {
             val state = ControlCenter.snapshot(this)
             if (state.desired || state.service in setOf(ServiceState.INJECTING, ServiceState.STARTING)) {
-                ControlCenter.forceReal(this)
+                stopFromControls()
             } else if (!hasLocationPermission() || !isMockLocationAllowed()) {
                 setupPrerequisites()
             } else if (State.getLat(this) == null || State.getLon(this) == null) {
@@ -201,6 +201,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.githubButton).setOnClickListener { openLink("https://github.com/abhi-k9/MockGPS") }
         findViewById<View>(R.id.helpButton).setOnClickListener { openLink("https://github.com/abhi-k9/MockGPS#get-started") }
         findViewById<TextView>(R.id.versionText).text = getString(R.string.version_attribution, BuildConfig.VERSION_NAME)
+    }
+
+    private fun stopFromControls() {
+        ControlCenter.forceReal(this)
+        AutomationShortcuts.reportManualStop(this)
     }
 
     private fun render() {

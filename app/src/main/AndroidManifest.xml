@@ -57,7 +57,10 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_detailed_info" />
         </receiver>
-        <receiver android:name="dev.burixon.mockgps.MockGpsReceiver" android:exported="true" />
+        <!-- Third-party automation hosts send explicit requests. ControlCenter.external validates
+             the opt-in token, scope and replay fields before executing a command. -->
+        <receiver android:name="dev.burixon.mockgps.MockGpsReceiver" android:exported="true"
+            tools:ignore="ExportedReceiver" />
         <receiver android:name="dev.burixon.mockgps.DelayReceiver" android:exported="false" />
         <receiver android:name="dev.burixon.mockgps.AutomationStopReceiver" android:exported="false" />
         <receiver android:name="dev.burixon.mockgps.BootReceiver" android:exported="false">

@@ -13,6 +13,7 @@ import android.os.SystemClock
 import android.text.format.DateUtils
 import android.view.View
 import android.widget.RemoteViews
+import androidx.core.net.toUri
 import dev.burixon.mockgps.core.*
 
 class CompactWidgetProvider : AppWidgetProvider() {
@@ -125,7 +126,7 @@ internal object MockGpsWidgets {
                     views.setViewVisibility(id, if (adjustable) View.VISIBLE else View.GONE)
                     // Timer-specific identity means an old launcher view cannot adjust a replacement.
                     val intent = Intent(context, OverrideActionReceiver::class.java).setAction(action)
-                        .setData(android.net.Uri.parse("mockgps://widget/${s.temporary?.id}/$action"))
+                        .setData("mockgps://widget/${s.temporary?.id}/$action".toUri())
                         .putExtra("session", s.temporary?.id ?: -1)
                     views.setOnClickPendingIntent(id, PendingIntent.getBroadcast(context, request, intent,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
