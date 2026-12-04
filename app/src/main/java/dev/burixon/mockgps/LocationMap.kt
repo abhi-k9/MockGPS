@@ -35,7 +35,9 @@ internal class LocationMap(
     init {
         MapLibre.getInstance(activity)
         view = MapView(activity, MapLibreMapOptions.createFromAttributes(activity).textureMode(true))
-        container.addView(view, FrameLayout.LayoutParams(-1, -1))
+        container.clipToOutline = true
+        // Keep the hint and retry button above the map.
+        container.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
         view.onCreate(savedState)
         view.addOnDidFailLoadingMapListener { ready(false) }
         view.getMapAsync { loaded ->

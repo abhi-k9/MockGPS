@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
+import android.text.format.DateUtils
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -282,7 +283,7 @@ class MainActivity : AppCompatActivity() {
         val now = SystemClock.elapsedRealtime()
         s.temporary?.let {
             val seconds = ((it.endsAtElapsed - now).coerceAtLeast(0) + 999) / 1000
-            parts.add(getString(if (it.kind == dev.burixon.mockgps.core.OverrideKind.SIMULATE) R.string.timed_simulation_status else R.string.timed_stop_status, seconds / 60, seconds % 60))
+            parts.add(getString(if (it.kind == dev.burixon.mockgps.core.OverrideKind.SIMULATE) R.string.timed_simulation_status else R.string.timed_stop_status, DateUtils.formatElapsedTime(seconds)))
         }
         s.pendingAtElapsed?.let { parts.add(getString(R.string.delay_remaining, ((it - now).coerceAtLeast(0) + 999) / 1000)) }
         if (!s.desired) parts.add(ControlCenter.recoveryStatus())
@@ -424,8 +425,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDelayDialog() {
         val input = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(ControlCenter.snapshot(this@MainActivity).delaySeconds.toString())
+            setIntegerValue(ControlCenter.snapshot(this@MainActivity).delaySeconds)
             contentDescription = getString(R.string.delay_description)
             selectAll()
         }
