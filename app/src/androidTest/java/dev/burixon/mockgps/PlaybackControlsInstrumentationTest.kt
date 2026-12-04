@@ -66,8 +66,8 @@ class PlaybackControlsInstrumentationTest {
                     val row = reduce.parent as View
                     assertTrue(row.top >= widget.findViewById<View>(R.id.widgetReadiness).bottom)
                     assertTrue(row.bottom <= widget.findViewById<View>(R.id.widgetUpdated).top)
-                    assertTrue(row.height >= reduce.height)
-                    assertTrue(reduce.width > 0 && kotlin.math.abs(extend.width - reduce.width) <= 1)
+                    assertTrue("At ${sizeDp}dp the timer needs ${reduce.height}px, available ${row.height}px", row.height >= reduce.height)
+                    assertTrue("Timer buttons must have equal widths", reduce.width > 0 && kotlin.math.abs(extend.width - reduce.width) <= 1)
                 }
             }
         }

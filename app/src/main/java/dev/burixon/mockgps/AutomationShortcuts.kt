@@ -205,13 +205,14 @@ object AutomationShortcuts {
     /** Launchers track shortcut launches. This covers the equivalent Stop action in the visible app. */
     @MainThread
     fun reportManualStop(context: Context) {
-        if (!enabled(context)) return
+        val optedIn = try { enabled(context) } catch (_: RuntimeException) { false }
+        if (!optedIn) return
         val app = context.applicationContext
         worker.execute {
             try {
                 app.getSystemService(ShortcutManager::class.java)?.reportShortcutUsed(ID_PREFIX + AutomationCommand.STOP.shortcutName)
             } catch (_: RuntimeException) {
-                // Launcher ranking is best effort. The stop has already taken effect.
+                // Launcher ranking is best effort. Its result is independent of the Stop command.
             }
         }
     }

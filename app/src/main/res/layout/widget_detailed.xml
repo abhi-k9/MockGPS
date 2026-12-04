@@ -1,7 +1,7 @@
 <?xml version="1.0" ?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:padding="12dp"
+    android:paddingHorizontal="12dp" android:paddingVertical="4dp"
     android:background="@drawable/widget_background">
     <LinearLayout
         android:id="@+id/widgetHeader" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -25,7 +25,7 @@
     </LinearLayout>
     <TextView android:gravity="center"
         android:layout_below="@id/widgetHeader"
-        android:id="@+id/widgetMode" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+        android:id="@+id/widgetMode" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp"
         android:text="@string/widget_mode_preview"
         android:textSize="12sp"
         android:maxLines="2"
@@ -33,7 +33,7 @@
         android:textColor="@color/text_secondary"/>
     <TextView android:gravity="center"
         android:layout_below="@id/widgetMode"
-        android:id="@+id/widgetAutomation" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+        android:id="@+id/widgetAutomation" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp"
         android:text="@string/widget_manual_approval"
         android:textSize="12sp"
         android:maxLines="2"
@@ -41,7 +41,7 @@
         android:textColor="@color/text_secondary"/>
     <TextView android:gravity="center"
         android:layout_below="@id/widgetAutomation"
-        android:id="@+id/widgetReadiness" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+        android:id="@+id/widgetReadiness" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp"
         android:text="@string/widget_unknown"
         android:textSize="12sp"
         android:maxLines="2"
@@ -66,7 +66,7 @@
         <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="2"
             android:orientation="vertical">
             <TextView android:gravity="center"
-                android:id="@+id/widgetDeadlineLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="3dp"
+                android:id="@+id/widgetDeadlineLabel" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp"
                 android:text="@string/widget_no_deadline"
                 android:textSize="12sp"
                 android:maxLines="2"
@@ -95,7 +95,7 @@
     </LinearLayout>
     <TextView android:gravity="center"
         android:layout_above="@id/widgetActions"
-        android:id="@+id/widgetUpdated" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginVertical="4dp"
+        android:id="@+id/widgetUpdated" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginVertical="2dp"
         android:text="@string/widget_preview_updated"
         android:textSize="11sp"
         android:maxLines="2"
