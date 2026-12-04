@@ -1,6 +1,8 @@
 package dev.burixon.mockgps
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 
@@ -9,7 +11,9 @@ class AutomationShortcutActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val accepted = AutomationShortcuts.dispatch(this, intent)
-        AutomationShortcuts.publish(this)
+        // A NoDisplay activity must finish in onCreate. The private receiver keeps the
+        // process eligible to finish replacing a consumed shortcut after this task exits.
+        sendBroadcast(Intent(this, ShortcutRefreshReceiver::class.java))
         // Unattended commands must not launch the visible UI to recreate a missing session.
         // Only the explicit status action opens the app in this mode.
         val openStatus = accepted && runCatching {
@@ -23,5 +27,13 @@ class AutomationShortcutActivity : Activity() {
         if (!accepted) android.widget.Toast.makeText(this,
             "Shortcut expired or disabled. Reopen MockGPS and retry.", android.widget.Toast.LENGTH_LONG).show()
         finish()
+    }
+}
+
+/** Completes launcher publication even when the shortcut was the app's last activity. */
+class ShortcutRefreshReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val pending = goAsync()
+        AutomationShortcuts.publish(context) { pending.finish() }
     }
 }

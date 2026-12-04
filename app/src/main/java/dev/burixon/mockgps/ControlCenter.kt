@@ -392,7 +392,16 @@ object ControlCenter {
         sources = freshSources(context).copy(shortcutsEnabled = enabled)
         stopAndReport(context, Policy.reduce(ensure(context), PolicyEvent.SourceReadiness(ReadinessState.UNKNOWN), now())
             .copy(desired = false, temporary = null, sessionEndsAtElapsed = null, generation = ensure(context).generation + 1))
-        try { AutomationShortcuts.setEnabled(context, enabled) } catch (_: RuntimeException) {
+        val app = context.applicationContext
+        try {
+            AutomationShortcuts.setEnabled(app, enabled)
+            AutomationShortcuts.publish(app) { success ->
+                if (!success && enabled && AutomationShortcuts.enabled(app)) {
+                    setShortcutsEnabled(app, false)
+                    rejected(app, "SHORTCUT_STORAGE_FAILED")
+                }
+            }
+        } catch (_: RuntimeException) {
             sources = freshSources(context)
             rejected(context, "SHORTCUT_STORAGE_FAILED")
         }

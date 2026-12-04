@@ -509,7 +509,9 @@ class MainActivity : AppCompatActivity() {
         resumed = true
         SessionDeadline.schedule(this, ControlCenter.snapshot(this))
         ControlCenter.addListener(controlListener)
-        if (!AutomationShortcuts.publish(this) && AutomationShortcuts.enabled(this)) toast(R.string.shortcut_refresh_failed)
+        AutomationShortcuts.publish(this) { success ->
+            if (!success && resumed && AutomationShortcuts.enabled(this)) toast(R.string.shortcut_refresh_failed)
+        }
         if (hasWindowFocus()) {
             applyPendingUnattendedChoice()
             pendingShortcutReview?.let { pendingShortcutReview = null; ControlCenter.reviewShortcutRequest(this, it) }

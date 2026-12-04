@@ -36,6 +36,7 @@
              command activity from bringing the existing app task to the foreground. -->
         <activity android:name="dev.burixon.mockgps.AutomationShortcutActivity" android:theme="@android:style/Theme.NoDisplay"
             android:exported="false" android:taskAffinity="" android:noHistory="true" android:excludeFromRecents="true" />
+        <receiver android:name="dev.burixon.mockgps.ShortcutRefreshReceiver" android:exported="false" />
         <receiver android:name="dev.burixon.mockgps.CompactWidgetProvider" android:exported="false" android:label="@string/widget_compact_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
