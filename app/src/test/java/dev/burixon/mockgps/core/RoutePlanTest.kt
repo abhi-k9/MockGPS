@@ -47,6 +47,21 @@ class RoutePlanTest {
         val points = GpxRoute.parse("""<gpx xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>private</name></metadata><trk><trkseg><trkpt lat="0" lon="0"><ele>10</ele></trkpt><trkpt lat="0" lon="0.01"/></trkseg></trk></gpx>""")
         assertEquals(2, points.size); assertEquals(10.0, points.first().altitude, 0.0)
     }
+    @Test fun extensionElementsCannotSupplyWaypointsOrOverwriteElevation() {
+        val points = GpxRoute.parse("""
+            <gpx xmlns="http://www.topografix.com/GPX/1/1" xmlns:ext="urn:example">
+              <rte>
+                <rtept lat="1" lon="2"><ele>12</ele><extensions><ele>999</ele></extensions></rtept>
+                <ext:rtept lat="3" lon="4"/>
+                <rtept lat="1" lon="2.001"><ext:ele>88</ext:ele></rtept>
+              </rte>
+              <extensions><rte><rtept lat="5" lon="6"/></rte></extensions>
+            </gpx>
+        """.trimIndent())
+        assertEquals(listOf(RoutePoint(Coordinates(1.0, 2.0), 12.0),
+            RoutePoint(Coordinates(1.0, 2.001))), points)
+    }
+
     @Test fun malformedUnboundedAndEntityInputIsRejected() {
         val invalid = listOf(
             "<!DOCTYPE gpx SYSTEM 'https://example.invalid/file'><gpx/>",

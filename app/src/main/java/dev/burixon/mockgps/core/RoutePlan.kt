@@ -80,7 +80,10 @@ object GpxRoute {
         require(text.length <= MAX_BYTES && '\u0000' !in text)
         require(!Regex("<!\\s*(DOCTYPE|ENTITY)", RegexOption.IGNORE_CASE).containsMatchIn(text))
         val points = mutableListOf<RoutePoint>()
+        // Each entry is a recognized GPX element or an ignored subtree. Extensions may use
+        // names such as "ele" or "rte" for data that has no bearing on playback.
         val stack = ArrayDeque<String>()
+        var gpxNamespace = ""
         var paths = 0
         var elements = 0
         var current: Coordinates? = null
@@ -91,16 +94,29 @@ object GpxRoute {
             override fun startElement(uri: String?, localName: String?, qName: String?, attributes: org.xml.sax.Attributes) {
                 val tag = localName?.takeIf { it.isNotEmpty() } ?: qName.orEmpty()
                 require(++elements <= 12_000 && stack.size < 32)
-                if (stack.isEmpty()) require(tag == "gpx")
-                if (tag == "trkseg" || tag == "rte") require(++paths == 1)
-                if (tag == "trkpt" || tag == "rtept") {
-                    require((tag == "trkpt" && stack.lastOrNull() == "trkseg") || (tag == "rtept" && stack.lastOrNull() == "rte"))
+                val parent = stack.lastOrNull()
+                val element = when {
+                    parent == null -> {
+                        require(tag == "gpx")
+                        gpxNamespace = uri.orEmpty()
+                        tag
+                    }
+                    uri.orEmpty() != gpxNamespace -> ""
+                    parent == "gpx" && (tag == "trk" || tag == "rte") -> tag
+                    parent == "trk" && tag == "trkseg" -> tag
+                    parent == "trkseg" && tag == "trkpt" -> tag
+                    parent == "rte" && tag == "rtept" -> tag
+                    (parent == "trkpt" || parent == "rtept") && tag == "ele" -> tag
+                    else -> ""
+                }
+                if (element == "trkseg" || element == "rte") require(++paths == 1)
+                if (element == "trkpt" || element == "rtept") {
                     require(points.size < 2000 && current == null)
                     current = Coordinates(attributes.getValue("lat").toDouble(), attributes.getValue("lon").toDouble()).also { require(it.valid) }
                     altitude = 0.0
                 }
-                if (tag == "ele") elevation.clear()
-                stack.addLast(tag)
+                if (element == "ele") elevation.clear()
+                stack.addLast(element)
             }
             override fun characters(ch: CharArray, start: Int, length: Int) {
                 if (stack.lastOrNull() == "ele" && current != null) { require(elevation.length + length <= 80); elevation.append(ch, start, length) }
