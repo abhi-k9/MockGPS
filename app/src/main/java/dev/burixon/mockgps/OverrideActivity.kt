@@ -11,6 +11,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.isVisible
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
@@ -24,11 +25,11 @@ class OverrideActivity : AppCompatActivity() {
     private lateinit var simulate: MaterialButton
     private lateinit var allow: MaterialButton
     private lateinit var adjust: LinearLayout
+    private lateinit var end: MaterialButton
+    private var precise = false
     private val handler = Handler(Looper.getMainLooper())
     private val listener: () -> Unit = { render() }
-    private val tick = object : Runnable {
-        override fun run() { render(); handler.postDelayed(this, 1000) }
-    }
+    private val tick = Runnable { render() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,6 +45,7 @@ class OverrideActivity : AppCompatActivity() {
         column.addView(TextView(this).apply { setText(R.string.override_description); setPadding(0, 16, 0, 16) })
         val input = TextInputLayout(this).apply { hint = getString(R.string.duration_minutes) }
         duration = TextInputEditText(input.context).apply {
+            id = R.id.overrideDuration
             inputType = InputType.TYPE_CLASS_NUMBER
             setText("15"); setSelectAllOnFocus(true)
         }
@@ -76,7 +78,7 @@ class OverrideActivity : AppCompatActivity() {
         adjustment(R.string.reduce_five_minutes, -300_000)
         adjustment(R.string.add_five_minutes, 300_000)
         column.addView(adjust)
-        button(R.string.end_override) {
+        end = button(R.string.end_override) {
             ControlCenter.snapshot(this).temporary?.let { ControlCenter.finishOverride(this, it.id) }
         }
         button(R.string.stop_and_force_real) { ControlCenter.forceReal(this) }
@@ -98,16 +100,26 @@ class OverrideActivity : AppCompatActivity() {
     private fun render() {
         val s = ControlCenter.snapshot(this)
         val timer = s.temporary
+        val now = SystemClock.elapsedRealtime()
+        handler.removeCallbacks(tick)
         status.text = if (timer == null) s.displayStatus() else {
-            val seconds = ((timer.endsAtElapsed - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 999) / 1000
+            val remaining = (timer.endsAtElapsed - now).coerceAtLeast(0)
+            if (remaining > 0) handler.postDelayed(tick, (remaining - 1) % 1000 + 1)
+            val seconds = (remaining + 999) / 1000
             getString(if (timer.kind == OverrideKind.SIMULATE) R.string.timed_simulation_status else R.string.timed_stop_status,
                 seconds / 60, seconds % 60)
         }
-        if (!SessionDeadline.precise(this)) status.append("\n${getString(R.string.timer_precision_hint)}")
-        allow.visibility = if (s.mode == OperatingMode.FORCE_REAL) android.view.View.VISIBLE else android.view.View.GONE
+        if (!precise) status.append("\n${getString(R.string.timer_precision_hint)}")
+        allow.isVisible = s.mode == OperatingMode.FORCE_REAL
         simulate.isEnabled = s.mode != OperatingMode.FORCE_REAL
-        adjust.visibility = if (timer != null) android.view.View.VISIBLE else android.view.View.GONE
+        adjust.isVisible = timer != null
+        end.isVisible = timer != null
     }
-    override fun onResume() { super.onResume(); ControlCenter.addListener(listener); handler.post(tick) }
+    override fun onResume() {
+        super.onResume()
+        precise = SessionDeadline.precise(this)
+        ControlCenter.addListener(listener)
+        render()
+    }
     override fun onPause() { handler.removeCallbacks(tick); ControlCenter.removeListener(listener); super.onPause() }
 }

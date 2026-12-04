@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item type="id" name="overrideDuration" />
     <string name="app_tagline">Location simulation, in your control</string>
     <string name="settings">Settings</string>
     <string name="close_settings">Close settings</string>
