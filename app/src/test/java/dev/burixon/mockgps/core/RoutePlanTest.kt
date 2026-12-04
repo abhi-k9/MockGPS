@@ -16,6 +16,28 @@ class RoutePlanTest {
         assertTrue(done.finished); assertEquals(0f, done.speed, 0f)
         assertEquals(0.001, done.point.longitude, 0.000001)
     }
+    @Test fun repeatedWaypointsPreserveTheOutgoingLegAndExactEndpoint() {
+        val start = Coordinates(1.0, 2.0)
+        val end = Coordinates(1.0, 2.01)
+        val points = listOf(RoutePoint(start, 10.0), RoutePoint(start, 20.0),
+            RoutePoint(end, 30.0), RoutePoint(end, 40.0))
+        val route = RoutePlan(points, 5.0)
+
+        assertEquals(20.0, route.at(0).altitude, 0.0)
+        assertEquals(90f, route.at(1000).bearing, 0.01f)
+        assertEquals(RouteFrame(end, 40.0, 0f, 0f, finished = true), route.at(Long.MAX_VALUE))
+    }
+
+    @Test fun courseChangesAcrossALongGreatCircleLeg() {
+        val route = RoutePlan(listOf(RoutePoint(Coordinates(60.0, -45.0)),
+            RoutePoint(Coordinates(60.0, 45.0))), 100.0)
+        val halfwayMillis = (route.distanceMeters * 500 / route.speedMetersPerSecond).toLong()
+
+        assertTrue(route.at(0).bearing < 60f)
+        assertEquals(90f, route.at(halfwayMillis).bearing, 0.01f)
+        assertTrue(route.at(halfwayMillis * 3 / 2).bearing > 90f)
+    }
+
     @Test fun dateLineCrossingUsesShortPath() {
         val route = RoutePlan(listOf(RoutePoint(Coordinates(0.0, 179.999)), RoutePoint(Coordinates(0.0, -179.999))), 10.0)
         assertTrue(route.distanceMeters in 220.0..225.0)
