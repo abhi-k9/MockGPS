@@ -109,6 +109,20 @@ class BoundaryInstrumentationTest {
     }
 
     @Test
+    fun durablePreferenceWriteReportsFailedCommit() {
+        val backing = context.getSharedPreferences("test_failed_commit", Context.MODE_PRIVATE)
+        val failing = object : SharedPreferences by backing {
+            override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor by backing.edit() {
+                override fun commit() = false
+            }
+        }
+        val failure = assertThrows(IllegalStateException::class.java) {
+            failing.commitChanges("Policy storage unavailable") { putInt("schema", 2) }
+        }
+        assertEquals("Policy storage unavailable", failure.message)
+    }
+
+    @Test
     fun policyReloadDoesNotMistakePersistedLiveFlagsForRunningService() {
         val prefs = preferences("control_policy")
         restoring(prefs) {
