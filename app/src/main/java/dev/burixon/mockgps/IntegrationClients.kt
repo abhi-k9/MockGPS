@@ -15,11 +15,11 @@ internal data class IntegrationClient(val id: String, val name: String, val toke
 internal object IntegrationClients {
     private var storageFailed = false
     private fun prefs(context: Context) = context.getSharedPreferences("integration_clients", Context.MODE_PRIVATE)
-    fun all(context: Context): List<IntegrationClient> {
+    fun all(context: Context): List<IntegrationClient> = readStoredJson {
         check(!storageFailed)
         val array = JSONArray(prefs(context).getString("values", "[]"))
         require(array.length() <= 16)
-        return (0 until array.length()).map { index ->
+        (0 until array.length()).map { index ->
             val value = array.getJSONObject(index)
             val scopes = value.getJSONArray("scopes")
             IntegrationClient(value.getString("id"), value.getString("name"), value.getString("token"),

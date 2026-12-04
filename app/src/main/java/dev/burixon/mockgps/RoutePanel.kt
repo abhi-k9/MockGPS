@@ -16,7 +16,16 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
     private var closed = false
     private var importing = false
     fun show(import: () -> Unit) {
-        val route = runCatching { RoutePlayback.load(activity) }.getOrNull()
+        val route = try {
+            RoutePlayback.load(activity)
+        } catch (_: RuntimeException) {
+            MaterialAlertDialogBuilder(activity).setTitle(R.string.route_playback)
+                .setMessage(R.string.saved_route_unreadable)
+                .setPositiveButton(R.string.import_gpx) { _, _ -> if (!importing) import() }
+                .setNeutralButton(R.string.delete_route) { _, _ -> deleteRoute() }
+                .setNegativeButton(android.R.string.cancel, null).show()
+            return
+        }
         val options = listOf(activity.getString(R.string.import_gpx)) + if (route != null) listOf(
             activity.getString(if (RoutePlayback.enabled(activity)) R.string.disable_route else R.string.enable_route),
             activity.getString(R.string.delete_route)) else emptyList()
@@ -27,10 +36,19 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
                     1 -> if (RoutePlayback.enabled(activity)) update {
                         ControlCenter.forceReal(activity); RoutePlayback.configure(activity, false)
                     } else configure()
-                    2 -> update { ControlCenter.forceReal(activity); RoutePlayback.clear(activity) }
+                    2 -> deleteRoute()
                 }
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
+    private fun deleteRoute() {
+        MaterialAlertDialogBuilder(activity).setTitle(R.string.delete_route)
+            .setMessage(R.string.confirm_delete_route)
+            .setPositiveButton(R.string.delete) { _, _ -> update {
+                ControlCenter.forceReal(activity)
+                RoutePlayback.clear(activity)
+            } }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
     fun importRoute(uri: Uri) {
         if (closed || importing) return
         importing = true
