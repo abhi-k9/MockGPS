@@ -92,7 +92,7 @@ class MainActivity : AppCompatActivity() {
         unattendedSwitch = findViewById(R.id.unattendedSwitch)
         driftSwitch = findViewById(R.id.driftSwitch)
         locationMap = LocationMap(this, findViewById(R.id.mapContainer), savedInstanceState,
-            select = ::selectLocation, ready = { loaded ->
+            select = { lat, lon -> selectLocation(lat, lon) }, ready = { loaded ->
                 findViewById<View>(R.id.mapUnavailable).isVisible = !loaded
             })
         setupInsets()
@@ -355,10 +355,13 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(android.R.string.cancel, null).show()
     }
 
-    private fun selectLocation(lat: Double, lon: Double) {
-        if (!State.validLat(lat) || !State.validLon(lon)) return
-        if (!ControlCenter.chooseLocation(this, lat, lon)) toast(R.string.local_storage_unavailable)
+    private fun selectLocation(lat: Double, lon: Double): Boolean {
+        if (!ControlCenter.chooseLocation(this, lat, lon)) {
+            toast(R.string.local_storage_unavailable)
+            return false
+        }
         render()
+        return true
     }
 
     private fun showCoordinatesDialog() {
@@ -371,7 +374,7 @@ class MainActivity : AppCompatActivity() {
             hint = getString(label)
             contentDescription = getString(label)
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
-            value?.let { setText(String.format(Locale.US, "%.6f", it)) }
+            value?.let { setText(java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString()) }
             setSingleLine(true)
             fields.addView(this)
         }
@@ -383,9 +386,20 @@ class MainActivity : AppCompatActivity() {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val lat = latitude.text.toString().toDoubleOrNull()
                 val lon = longitude.text.toString().toDoubleOrNull()
-                if (lat == null || !State.validLat(lat)) latitude.error = getString(R.string.invalid_latitude)
-                else if (lon == null || !State.validLon(lon)) longitude.error = getString(R.string.invalid_longitude)
-                else { selectLocation(lat, lon); locationMap.centerSelection(); dialog.dismiss() }
+                when {
+                    lat == null || !State.validLat(lat) -> {
+                        latitude.error = getString(R.string.invalid_latitude)
+                        latitude.requestFocus()
+                    }
+                    lon == null || !State.validLon(lon) -> {
+                        longitude.error = getString(R.string.invalid_longitude)
+                        longitude.requestFocus()
+                    }
+                    selectLocation(lat, lon) -> {
+                        locationMap.centerSelection()
+                        dialog.dismiss()
+                    }
+                }
             }
         }
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
