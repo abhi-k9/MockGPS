@@ -23,4 +23,15 @@ The policy distinguishes selected mode, desired simulation, service admission, p
 
 Route playback uses bounded UTF-8 GPX, rejects DTD/entity declarations before parsing, denies external entity resolution, limits XML depth/elements/points and validates every coordinate. Great-circle interpolation uses elapsed progress at a configured constant speed. Playback supplies speed, heading and altitude, disables drift and stops at completion. Each new injection session starts at the beginning; there is no automatic looping.
 
+## Follow a route from import to cleanup
+
+1. `MainActivity` opens Android’s document picker. `RoutePanel.importRoute` reads and decodes the selected stream on its worker thread. `GpxRoute.parse` accepts points directly inside a track segment or route and reads their direct elevation elements. Extension subtrees still count toward the input limits.
+2. The activity receives the validated points on the main thread. If the activity has closed, it discards the result. A successful import stops the current session and replaces the saved points with playback disabled. Enabling playback selects the first point and records the speed in metres per second.
+3. `MockLocationService.startInjection` loads one `RoutePlan` for the admitted session. The plan computes cumulative segment distances once. On each tick, `RoutePlan.at` uses elapsed time and a binary search for the first waypoint ahead of the travelled distance. Repeated waypoints have equal distances. The outgoing leg determines the heading at a turn.
+4. The service checks session expiry before publishing a fix. When playback reaches the endpoint, it sends a stationary fix at the final altitude to both providers. Successful publication triggers Force real and provider cleanup. Publication failure follows the existing service error path.
+
+## Follow a state change to the UI
+
+`ControlCenter.save` persists the transition, schedules its deadline, then notifies listeners on the main thread. The resumed activities render the snapshot. Only a visible, changing countdown schedules another UI update. Expiry and provider cleanup belong to `SessionDeadline` and the service. The main screen refreshes source names on control events and releases its genuine-location subscription when simulation starts or the activity pauses.
+
 MapLibre renders HTTPS OpenFreeMap data. Genuine location samples remain in memory and are used while the map is visible. Selected coordinates, presets, route points and map camera settings remain app-private and are excluded from backup and device transfer.

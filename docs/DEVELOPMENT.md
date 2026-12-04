@@ -16,7 +16,7 @@ scripts/setup-android-sdk.sh "$ANDROID_HOME"
 scripts/android-build.sh
 ```
 
-The SDK bootstrap installs build prerequisites. It does not provision or boot an emulator. Installation accepts the Android SDK licenses; review Google's terms before running it.
+By default the SDK bootstrap installs build prerequisites. Pass `--with-emulator` after the SDK path to install the emulator and API 36 system image. Create and start a disposable AVD before running device tests. Installation accepts the Android SDK licenses; review Google's terms before running it.
 
 ## Useful commands
 
@@ -39,7 +39,7 @@ node scripts/test-tasker-dispatch.cjs
 
 Do not use an emulator as a substitute for testing OEM automation on a physical phone. Device tests are optional and are not part of CI. Provider instrumentation tests explicitly require a disposable emulator and refuse physical phones; OEM shortcut/tile/notification behavior needs separate manual checks on the target device.
 
-JVM results are in `app/build/test-results/testDebugUnitTest/`; lint reports are in `app/build/reports/`. A compiled instrumentation APK does not mean device tests ran. Preserve existing tests for policy, authentication, and provider cleanup when changing those boundaries. Timer coverage includes restoration with live readiness updates, stale actions, manual approval, interrupted recovery and duplicate active requests. GPX tests cover interpolation, the date line and rejection of unsafe/malformed input. No API 37 emulator is required.
+JVM results are in `app/build/test-results/testDebugUnitTest/`; lint reports are in `app/build/reports/`. A compiled instrumentation APK does not mean device tests ran. Preserve existing tests for policy, authentication, and provider cleanup when changing those boundaries. Timer coverage includes restoration with live readiness updates, stale actions, manual approval, interrupted recovery and duplicate active requests. `RoutePlanTest` covers interpolation, changing course, repeated waypoints, the date line and GPX extension handling. `PlaybackControlsInstrumentationTest` covers timer input across activity recreation and recovery from damaged route data. No API 37 emulator is required.
 
 ## Dependencies
 

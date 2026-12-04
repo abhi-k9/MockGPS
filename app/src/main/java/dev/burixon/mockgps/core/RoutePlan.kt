@@ -24,7 +24,11 @@ class RoutePlan(points: List<RoutePoint>, val speedMetersPerSecond: Double) {
     }
     fun at(elapsedMillis: Long): RouteFrame {
         val travelled = (elapsedMillis.coerceAtLeast(0) / 1000.0 * speedMetersPerSecond).coerceAtMost(distanceMeters)
-        val end = cumulative.indexOfFirst { it > travelled }.let { if (it < 1) points.lastIndex else it }
+        if (travelled >= distanceMeters) {
+            val last = points.last()
+            return RouteFrame(last.point, last.altitude, 0f, 0f, finished = true)
+        }
+        val end = nextWaypoint(travelled)
         val start = end - 1
         val length = cumulative[end] - cumulative[start]
         val fraction = if (length < 0.001) 1.0 else ((travelled - cumulative[start]) / length).coerceIn(0.0, 1.0)
@@ -41,11 +45,27 @@ class RoutePlan(points: List<RoutePoint>, val speedMetersPerSecond: Double) {
             val z = first * sin(lat1) + second * sin(lat2)
             Coordinates(Math.toDegrees(atan2(z, sqrt(x*x + y*y))), Math.toDegrees(atan2(y, x)))
         }
-        val heading = (Math.toDegrees(atan2(sin(lon2-lon1)*cos(lat2), cos(lat1)*sin(lat2)-sin(lat1)*cos(lat2)*cos(lon2-lon1))) + 360) % 360
-        val finished = travelled >= distanceMeters
-        return RouteFrame(point, a.altitude + (b.altitude-a.altitude)*fraction,
-            if (finished) 0f else speedMetersPerSecond.toFloat(), heading.toFloat() % 360f, finished)
+        // The course of a great-circle leg changes with latitude. Aim from this fix to its endpoint.
+        val latitude = Math.toRadians(point.latitude)
+        val remainingLongitude = lon2 - Math.toRadians(point.longitude)
+        val heading = atan2(sin(remainingLongitude) * cos(lat2),
+            cos(latitude) * sin(lat2) - sin(latitude) * cos(lat2) * cos(remainingLongitude))
+        val bearing = ((Math.toDegrees(heading) + 360.0) % 360.0).toFloat() % 360f
+        return RouteFrame(point, a.altitude + (b.altitude - a.altitude) * fraction,
+            speedMetersPerSecond.toFloat(), bearing, finished = false)
     }
+
+    /** First waypoint strictly ahead of the fix. Equal distances occur at repeated GPX points. */
+    private fun nextWaypoint(travelled: Double): Int {
+        var low = 1
+        var high = cumulative.lastIndex
+        while (low < high) {
+            val mid = (low + high) / 2
+            if (cumulative[mid] <= travelled) low = mid + 1 else high = mid
+        }
+        return low
+    }
+
     private fun distance(a: Coordinates, b: Coordinates): Double {
         val dLat = Math.toRadians(b.latitude-a.latitude); val dLon = Math.toRadians(b.longitude-a.longitude)
         val h = sin(dLat/2).pow(2) + cos(Math.toRadians(a.latitude))*cos(Math.toRadians(b.latitude))*sin(dLon/2).pow(2)
@@ -60,7 +80,10 @@ object GpxRoute {
         require(text.length <= MAX_BYTES && '\u0000' !in text)
         require(!Regex("<!\\s*(DOCTYPE|ENTITY)", RegexOption.IGNORE_CASE).containsMatchIn(text))
         val points = mutableListOf<RoutePoint>()
+        // Each entry is a recognized GPX element or an ignored subtree. Extensions may use
+        // names such as "ele" or "rte" for data that has no bearing on playback.
         val stack = ArrayDeque<String>()
+        var gpxNamespace = ""
         var paths = 0
         var elements = 0
         var current: Coordinates? = null
@@ -71,16 +94,29 @@ object GpxRoute {
             override fun startElement(uri: String?, localName: String?, qName: String?, attributes: org.xml.sax.Attributes) {
                 val tag = localName?.takeIf { it.isNotEmpty() } ?: qName.orEmpty()
                 require(++elements <= 12_000 && stack.size < 32)
-                if (stack.isEmpty()) require(tag == "gpx")
-                if (tag == "trkseg" || tag == "rte") require(++paths == 1)
-                if (tag == "trkpt" || tag == "rtept") {
-                    require((tag == "trkpt" && stack.lastOrNull() == "trkseg") || (tag == "rtept" && stack.lastOrNull() == "rte"))
+                val parent = stack.lastOrNull()
+                val element = when {
+                    parent == null -> {
+                        require(tag == "gpx")
+                        gpxNamespace = uri.orEmpty()
+                        tag
+                    }
+                    uri.orEmpty() != gpxNamespace -> ""
+                    parent == "gpx" && (tag == "trk" || tag == "rte") -> tag
+                    parent == "trk" && tag == "trkseg" -> tag
+                    parent == "trkseg" && tag == "trkpt" -> tag
+                    parent == "rte" && tag == "rtept" -> tag
+                    (parent == "trkpt" || parent == "rtept") && tag == "ele" -> tag
+                    else -> ""
+                }
+                if (element == "trkseg" || element == "rte") require(++paths == 1)
+                if (element == "trkpt" || element == "rtept") {
                     require(points.size < 2000 && current == null)
                     current = Coordinates(attributes.getValue("lat").toDouble(), attributes.getValue("lon").toDouble()).also { require(it.valid) }
                     altitude = 0.0
                 }
-                if (tag == "ele") elevation.clear()
-                stack.addLast(tag)
+                if (element == "ele") elevation.clear()
+                stack.addLast(element)
             }
             override fun characters(ch: CharArray, start: Int, length: Int) {
                 if (stack.lastOrNull() == "ele" && current != null) { require(elevation.length + length <= 80); elevation.append(ch, start, length) }
