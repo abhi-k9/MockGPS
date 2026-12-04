@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutManager
 import android.os.Build
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
@@ -88,16 +89,35 @@ class ReadinessSafetyInstrumentationTest {
         }
     }
 
+    // Wait on the instrumentation thread so worker completion can run on the main looper.
+    private fun publishedShortcuts(): Map<String, android.content.pm.ShortcutInfo> {
+        val completed = CountDownLatch(1)
+        var success = false
+        main {
+            AutomationShortcuts.publish(context) {
+                success = it
+                completed.countDown()
+            }
+        }
+        assertTrue("Launcher publication timed out", completed.await(10, TimeUnit.SECONDS))
+        assertTrue("Launcher rejected the shortcut update", success)
+        return context.getSystemService(ShortcutManager::class.java).dynamicShortcuts.associateBy { it.id }
+    }
+
+    private fun shortcutAction(action: String) {
+        val intent = publishedShortcuts().getValue("automation_$action").intent!!
+        assertTrue(main { AutomationShortcuts.dispatch(context, intent) })
+    }
+
     @Test fun shortcutPrivateShortcutAuthorityAndRevocation() {
         val info = context.packageManager.getActivityInfo(android.content.ComponentName(context, AutomationShortcutActivity::class.java), 0)
         assertFalse(info.exported)
         assertTrue("Shortcut dispatch must not share the app task's affinity", info.taskAffinity.isNullOrEmpty())
         try {
+            main { ControlCenter.setShortcutsEnabled(context, true) }
+            val paused = publishedShortcuts().getValue("automation_pause").intent!!
             scenario!!.onActivity {
-                ControlCenter.setShortcutsEnabled(it, true)
                 assertTrue(AutomationShortcuts.enabled(it))
-                val shortcuts = it.getSystemService(android.content.pm.ShortcutManager::class.java).dynamicShortcuts
-                val paused = shortcuts.first { s -> s.id == "automation_pause" }.intent!!
                 val before = AutomationAccess.token(it)
                 assertTrue(AutomationShortcuts.dispatch(it, paused))
                 assertEquals(ReadinessState.BLOCKED, ControlCenter.snapshot(it).readiness)
@@ -113,13 +133,12 @@ class ReadinessSafetyInstrumentationTest {
 
     @Test fun shortcutRequestNeedsLocalReviewAndPauseCancelsIt() {
         try {
+            main { ControlCenter.setShortcutsEnabled(context, true) }
+            val shortcuts = publishedShortcuts()
+            val simulationRequest = shortcuts.getValue("automation_request_simulation").intent!!
+            val paused = shortcuts.getValue("automation_pause").intent!!
             scenario!!.onActivity {
-                ControlCenter.setShortcutsEnabled(it, true)
                 ControlCenter.selectAuto(it)
-                val manager = it.getSystemService(android.content.pm.ShortcutManager::class.java)
-                val shortcuts = manager.dynamicShortcuts
-                val simulationRequest = shortcuts.first { s -> s.id == "automation_request_simulation" }.intent!!
-                val paused = shortcuts.first { s -> s.id == "automation_pause" }.intent!!
                 assertTrue(AutomationShortcuts.dispatch(it, simulationRequest))
                 val old = ControlCenter.snapshot(it).generation
                 assertNull(ControlCenter.snapshot(it).pendingAtElapsed)
@@ -135,25 +154,54 @@ class ReadinessSafetyInstrumentationTest {
 
     @Test fun shortcutRegistrationStableRefreshDisableAndReenable() {
         try {
-            scenario!!.onActivity {
-                ControlCenter.setShortcutsEnabled(it, true)
-                val manager = it.getSystemService(android.content.pm.ShortcutManager::class.java)
-                val first = manager.dynamicShortcuts.associateBy { s -> s.id }
-                assertTrue(first.keys.containsAll(listOf("automation_pause", "automation_request_simulation", "automation_unknown", "automation_stop")))
-                assertTrue(first.values.all { s -> s.isEnabled && !s.shortLabel.isNullOrBlank() })
-                val saved = first.getValue("automation_stop").intent!!
-                assertTrue(AutomationShortcuts.publish(it))
-                assertEquals(saved.getStringExtra("nonce"), manager.dynamicShortcuts.first { s -> s.id == "automation_stop" }.intent!!.getStringExtra("nonce"))
-                ControlCenter.setShortcutsEnabled(it, false)
-                assertTrue(manager.dynamicShortcuts.none { s -> s.id.startsWith("automation_") })
-                assertFalse(AutomationShortcuts.dispatch(it, saved))
-                ControlCenter.setShortcutsEnabled(it, true)
-                assertFalse(AutomationShortcuts.dispatch(it, saved))
-                val refreshed = manager.dynamicShortcuts.first { s -> s.id == "automation_stop" }.intent!!
-                assertTrue(AutomationShortcuts.dispatch(it, refreshed))
-                assertEquals(OperatingMode.FORCE_REAL, ControlCenter.snapshot(it).mode)
+            main { ControlCenter.setShortcutsEnabled(context, true) }
+            val first = publishedShortcuts()
+            assertTrue(first.keys.containsAll(listOf("automation_pause", "automation_request_simulation", "automation_unknown", "automation_stop")))
+            assertTrue(first.values.all { it.isEnabled && !it.shortLabel.isNullOrBlank() })
+            val saved = first.getValue("automation_stop").intent!!
+            assertEquals(saved.getStringExtra("nonce"), publishedShortcuts().getValue("automation_stop").intent!!.getStringExtra("nonce"))
+            main {
+                ControlCenter.setShortcutsEnabled(context, false)
+                assertFalse(AutomationShortcuts.dispatch(context, saved))
             }
+            assertTrue(publishedShortcuts().keys.none { it.startsWith("automation_") })
+            main {
+                ControlCenter.setShortcutsEnabled(context, true)
+                assertFalse(AutomationShortcuts.dispatch(context, saved))
+            }
+            val refreshed = publishedShortcuts().getValue("automation_stop").intent!!
+            assertTrue(main { AutomationShortcuts.dispatch(context, refreshed) })
+            assertEquals(OperatingMode.FORCE_REAL, snapshot().mode)
         } finally { main { ControlCenter.setShortcutsEnabled(context, false) } }
+    }
+
+    @Test fun pendingPublicationCannotRestoreRevokedShortcuts() {
+        try {
+            main { ControlCenter.setShortcutsEnabled(context, true) }
+            val first = publishedShortcuts()
+            val saved = first.getValue("automation_stop").intent!!
+            scenario!!.onActivity {
+                // Keep the main looper in this callback until both consent changes finish.
+                assertTrue(AutomationShortcuts.dispatch(it, first.getValue("automation_pause").intent!!))
+                AutomationShortcuts.publish(it)
+                assertTrue(ControlCenter.setUnattendedApproval(it, true))
+                assertFalse(AutomationShortcuts.dispatch(it, saved))
+                ControlCenter.setShortcutsEnabled(it, false)
+            }
+            assertTrue(publishedShortcuts().isEmpty())
+            main { ControlCenter.setShortcutsEnabled(context, true) }
+            val fresh = publishedShortcuts().getValue("automation_stop").intent!!
+            main {
+                assertFalse(AutomationShortcuts.dispatch(context, saved))
+                assertTrue(AutomationShortcuts.dispatch(context, fresh))
+                assertFalse(AutomationShortcuts.dispatch(context, fresh))
+            }
+        } finally {
+            scenario!!.onActivity {
+                ControlCenter.setUnattendedApproval(it, false)
+                ControlCenter.setShortcutsEnabled(it, false)
+            }
+        }
     }
 
     @Test fun shortcutCannotBeStartedByShellAndReviewCannotEraseExternalBlocked() {
@@ -165,12 +213,11 @@ class ReadinessSafetyInstrumentationTest {
         }
         assertTrue(output.contains("Permission Denial") || output.contains("not exported"))
         try {
+            main { ControlCenter.setShortcutsEnabled(context, true) }
+            val simulationRequest = publishedShortcuts().getValue("automation_request_simulation").intent!!
             scenario!!.onActivity {
-                ControlCenter.setShortcutsEnabled(it, true)
                 ControlCenter.selectAuto(it)
                 assertTrue(ControlCenter.external(it, request("pause")).accepted)
-                val simulationRequest = it.getSystemService(android.content.pm.ShortcutManager::class.java)
-                    .dynamicShortcuts.first { s -> s.id == "automation_request_simulation" }.intent!!
                 assertTrue(AutomationShortcuts.dispatch(it, simulationRequest))
                 val snapshot = ControlCenter.snapshot(it)
                 assertEquals(ReadinessState.BLOCKED, snapshot.readiness)
@@ -182,20 +229,15 @@ class ReadinessSafetyInstrumentationTest {
         } finally { main { ControlCenter.setShortcutsEnabled(context, false) } }
     }
 
-    private fun shortcutAction(activity: MainActivity, action: String) {
-        assertTrue(AutomationShortcuts.publish(activity))
-        val intent = activity.getSystemService(android.content.pm.ShortcutManager::class.java)
-            .dynamicShortcuts.first { it.id == "automation_$action" }.intent!!
-        assertTrue(AutomationShortcuts.dispatch(activity, intent))
-    }
-
     @Test fun dualSourceUnknownBlocksDelayAndFreshAgreementCanBeCancelled() {
         try {
             scenario!!.onActivity {
                 ControlCenter.setDelay(it, 120)
                 ControlCenter.setShortcutsEnabled(it, true)
                 ControlCenter.selectAuto(it)
-                shortcutAction(it, "request_simulation")
+            }
+            shortcutAction("request_simulation")
+            scenario!!.onActivity {
                 val oldReview = ControlCenter.snapshot(it).generation
                 ControlCenter.reviewShortcutRequest(it, oldReview)
                 assertNull(ControlCenter.snapshot(it).pendingAtElapsed)
@@ -203,16 +245,22 @@ class ReadinessSafetyInstrumentationTest {
                 assertTrue(ControlCenter.external(it, request("unknown").copy(eventTime = System.currentTimeMillis() - 1000)).accepted)
                 ControlCenter.reviewShortcutRequest(it, oldReview)
                 assertNull(ControlCenter.snapshot(it).pendingAtElapsed)
-                shortcutAction(it, "request_simulation")
+            }
+            shortcutAction("request_simulation")
+            val ready = request("request_simulation")
+            scenario!!.onActivity {
                 ControlCenter.reviewShortcutRequest(it, ControlCenter.snapshot(it).generation)
-                val ready = request("request_simulation")
                 assertTrue(ControlCenter.external(it, ready).accepted)
-                val pending = ControlCenter.snapshot(it)
+            }
+            val pending = snapshot()
+            scenario!!.onActivity {
                 assertNotNull(pending.pendingAtElapsed)
                 assertFalse(pending.desired)
                 ControlCenter.deadline(it, pending.generation) // minimum delay has not elapsed
                 assertFalse(ControlCenter.snapshot(it).needsConfirmation)
-                shortcutAction(it, "unknown")
+            }
+            shortcutAction("unknown")
+            scenario!!.onActivity {
                 assertNull(ControlCenter.snapshot(it).pendingAtElapsed)
                 assertFalse(ControlCenter.external(it, ready).accepted) // consumed external sequence
                 ControlCenter.deadline(it, pending.generation)
@@ -229,15 +277,21 @@ class ReadinessSafetyInstrumentationTest {
                 ControlCenter.setDelay(it, 0)
                 ControlCenter.setShortcutsEnabled(it, true)
                 ControlCenter.selectAuto(it)
-                shortcutAction(it, "request_simulation")
+            }
+            shortcutAction("request_simulation")
+            scenario!!.onActivity {
                 assertNull(ControlCenter.snapshot(it).pendingAtElapsed)
                 ControlCenter.reviewShortcutRequest(it, ControlCenter.snapshot(it).generation)
-                val pending = ControlCenter.snapshot(it)
+            }
+            val pending = snapshot()
+            scenario!!.onActivity {
                 assertNotNull(pending.pendingAtElapsed)
                 ControlCenter.deadline(it, pending.generation)
                 assertTrue(ControlCenter.snapshot(it).needsConfirmation)
                 assertFalse(ControlCenter.snapshot(it).desired)
-                shortcutAction(it, "stop")
+            }
+            shortcutAction("stop")
+            scenario!!.onActivity {
                 ControlCenter.confirmPending(it, pending.generation)
                 assertFalse(ControlCenter.snapshot(it).desired)
                 assertEquals(OperatingMode.FORCE_REAL, ControlCenter.snapshot(it).mode)
@@ -245,7 +299,7 @@ class ReadinessSafetyInstrumentationTest {
             }
             for (action in listOf("pause", "unknown")) {
                 startManualAndAwaitInjection()
-                scenario!!.onActivity { shortcutAction(it, action) }
+                shortcutAction(action)
                 assertFalse(snapshot().desired)
                 assertNull(snapshot().pendingAtElapsed)
                 assertFalse(main { MockLocationService.hasOwnedProviders(context) })
@@ -269,12 +323,14 @@ class ReadinessSafetyInstrumentationTest {
                 main { MockLocationService.isAutomationArmed() }
             }
             repeat(2) {
+                shortcutAction("pause")
                 scenario!!.onActivity {
-                    shortcutAction(it, "pause")
                     assertFalse(ControlCenter.snapshot(it).desired)
                     assertFalse(MockLocationService.hasOwnedProviders(it))
                     assertTrue(MockLocationService.isAutomationArmed())
-                    shortcutAction(it, "request_simulation")
+                }
+                shortcutAction("request_simulation")
+                scenario!!.onActivity {
                     assertNotNull(ControlCenter.snapshot(it).pendingAtElapsed)
                     assertFalse(ControlCenter.snapshot(it).desired)
                 }
@@ -330,13 +386,9 @@ class ReadinessSafetyInstrumentationTest {
                 main { ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(original) == Stage.STOPPED }
             }
             main { app.registerActivityLifecycleCallbacks(observer) }
-            fun shortcut(name: String): Intent? = main {
-                assertTrue(AutomationShortcuts.publish(context))
-                context.getSystemService(android.content.pm.ShortcutManager::class.java)
-                    .dynamicShortcuts.firstOrNull { it.id == "automation_$name" }?.intent?.let {
-                        // LauncherApps adds NEW_TASK when starting a published shortcut.
-                        Intent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    }
+            fun shortcut(name: String): Intent? = publishedShortcuts()["automation_$name"]?.intent?.let {
+                // LauncherApps adds NEW_TASK when starting a published shortcut.
+                Intent(it).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             for ((action, expected) in listOf("request_simulation" to ReadinessState.READY,
                     "pause" to ReadinessState.BLOCKED, "unknown" to ReadinessState.UNKNOWN)) {

@@ -23,6 +23,12 @@ The policy distinguishes selected mode, desired simulation, service admission, p
 
 Route playback uses bounded UTF-8 GPX, rejects DTD/entity declarations before parsing, denies external entity resolution, limits XML depth/elements/points and validates every coordinate. Great-circle interpolation uses elapsed progress at a configured constant speed. Playback supplies speed, heading and altitude, disables drift and stops at completion. Each new injection session starts at the beginning; there is no automatic looping.
 
+## How launcher shortcuts are refreshed
+
+`AutomationShortcuts` keeps consent and one-use tokens on the main looper with `ControlCenter`. Turning shortcuts off or changing unattended approval revokes the old tokens immediately. One worker queries and updates Android’s `ShortcutManager`. App resume and shortcut launches can share a refresh already in progress.
+
+The worker returns the tokens that Android installed. The main looper saves them only if consent and token use are still at the same revision. If either changed during publication, it discards the reply and refreshes the launcher again. This keeps a saved shortcut from regaining access after revocation. An ordinary resume preserves valid shortcuts and their tokens.
+
 ## Follow a route from import to cleanup
 
 1. `MainActivity` opens Android’s document picker. `RoutePanel.importRoute` reads and decodes the selected stream on its worker thread. `GpxRoute.parse` accepts points directly inside a track segment or route and reads their direct elevation elements. Extension subtrees still count toward the input limits.
