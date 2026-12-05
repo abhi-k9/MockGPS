@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "dev.burixon.mockgps"
-    compileSdk = 36
+    compileSdk = 37
     buildToolsVersion = "36.0.0"
 
     buildFeatures {
@@ -36,7 +36,7 @@ android {
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.activity.ktx)
+    implementation(libs.androidx.activity)
     implementation(libs.androidx.drawerlayout)
     implementation(libs.material)
 

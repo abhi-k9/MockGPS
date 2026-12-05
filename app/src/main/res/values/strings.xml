@@ -15,8 +15,8 @@
     <string name="end_override">End override and resume policy</string>
     <string name="open_mockgps">Open MockGPS</string>
     <string name="override_start_failed">Open MockGPS to check location permissions, mock location access and the selected location.</string>
-    <string name="timed_simulation_status">Temporary simulation · %1$d:%2$02d remaining</string>
-    <string name="timed_stop_status">Temporary stop · %1$d:%2$02d remaining</string>
+    <string name="timed_simulation_status">Temporary simulation · %1$s remaining</string>
+    <string name="timed_stop_status">Temporary stop · %1$s remaining</string>
     <string name="timer_precision_hint">Android may delay expiry while asleep. Allow alarms and reminders in settings for precise timing.</string>
     <string name="timer_tile">MockGPS timer</string>
     <string name="set_temporary_override">Set temporary override</string>

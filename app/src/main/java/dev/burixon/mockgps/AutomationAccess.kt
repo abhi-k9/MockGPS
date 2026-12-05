@@ -15,9 +15,18 @@ object AutomationAccess {
     }
     private fun writeEnabled(context: Context, enabled: Boolean) {
         val p = prefs(context)
-        if (!enabled) { check(p.edit().putBoolean("enabled", false).remove("token").commit()); return }
+        if (!enabled) {
+            p.commitChanges {
+                putBoolean("enabled", false)
+                remove("token")
+            }
+            return
+        }
         val token = p.getString("token", null) ?: ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 0xff) }
-        check(p.edit().putString("token", token).putBoolean("enabled", true).commit())
+        p.commitChanges {
+            putString("token", token)
+            putBoolean("enabled", true)
+        }
     }
     fun revoke(context: Context): Boolean = ControlCenter.setIntegrationEnabled(context, false)
 }

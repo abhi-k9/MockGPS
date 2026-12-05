@@ -3,15 +3,22 @@ package dev.burixon.mockgps
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
+import android.view.View
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.RemoteViews
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackControlsInstrumentationTest {
@@ -21,6 +28,47 @@ class PlaybackControlsInstrumentationTest {
             scenario.recreate()
             scenario.onActivity {
                 assertEquals("37", it.findViewById<EditText>(R.id.overrideDuration).text.toString())
+            }
+        }
+    }
+
+    @Test fun durationEditorAcceptsLocalizedAndAsciiDigits() {
+        ActivityScenario.launch(OverrideActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val config = Configuration(activity.resources.configuration).apply {
+                    setLocale(Locale.forLanguageTag("ar-EG-u-nu-arab"))
+                }
+                val localized = activity.createConfigurationContext(config)
+                val input = EditText(ContextThemeWrapper(localized, android.R.style.Theme_Material_Light))
+                input.setIntegerValue(1440)
+                assertEquals("١٤٤٠", input.text.toString())
+                assertEquals(1440, input.text.toString().toIntOrNull())
+                input.setText("15")
+                assertEquals("15", input.text.toString())
+            }
+        }
+    }
+
+    @Test fun detailedWidgetKeepsTimerBetweenReadinessAndFooter() {
+        ActivityScenario.launch(OverrideActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                for (sizeDp in listOf(250, 400)) {
+                    val views = RemoteViews(activity.packageName, R.layout.widget_detailed)
+                    views.setViewVisibility(R.id.widgetReduce, View.VISIBLE)
+                    views.setViewVisibility(R.id.widgetExtend, View.VISIBLE)
+                    val widget = views.apply(activity, FrameLayout(activity))
+                    val size = (sizeDp * activity.resources.displayMetrics.density).toInt()
+                    val spec = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+                    widget.measure(spec, spec)
+                    widget.layout(0, 0, size, size)
+                    val reduce = widget.findViewById<View>(R.id.widgetReduce)
+                    val extend = widget.findViewById<View>(R.id.widgetExtend)
+                    val row = reduce.parent as View
+                    assertTrue(row.top >= widget.findViewById<View>(R.id.widgetReadiness).bottom)
+                    assertTrue(row.bottom <= widget.findViewById<View>(R.id.widgetUpdated).top)
+                    assertTrue("At ${sizeDp}dp the timer needs ${reduce.height}px, available ${row.height}px", row.height >= reduce.height)
+                    assertTrue("Timer buttons must have equal widths", reduce.width > 0 && kotlin.math.abs(extend.width - reduce.width) <= 1)
+                }
             }
         }
     }

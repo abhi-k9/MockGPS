@@ -22,7 +22,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /** Real Android boundaries/storage, without starting an FGS or injecting location. */
 @RunWith(AndroidJUnit4::class)
@@ -106,6 +105,20 @@ class BoundaryInstrumentationTest {
                 assertNull(State.getLon(context))
             }
         }
+    }
+
+    @Test
+    fun durablePreferenceWriteReportsFailedCommit() {
+        val backing = context.getSharedPreferences("test_failed_commit", Context.MODE_PRIVATE)
+        val failing = object : SharedPreferences by backing {
+            override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor by backing.edit() {
+                override fun commit() = false
+            }
+        }
+        val failure = assertThrows(IllegalStateException::class.java) {
+            failing.commitChanges("Policy storage unavailable") { putInt("schema", 2) }
+        }
+        assertEquals("Policy storage unavailable", failure.message)
     }
 
     @Test
@@ -267,7 +280,7 @@ class BoundaryInstrumentationTest {
                 delivered.countDown()
             }
         }, null, 99, null, null)
-        assertTrue("Explicit ordered control broadcast did not complete", delivered.await(10, TimeUnit.SECONDS))
+        delivered.awaitOrderedBroadcast()
         assertEquals("Only authenticated calls return sanitized state", accepted, hasPrivateExtras)
         return requireNotNull(result)
     }

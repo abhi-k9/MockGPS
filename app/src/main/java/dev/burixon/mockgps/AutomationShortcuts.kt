@@ -54,12 +54,10 @@ object AutomationShortcuts {
         }.toMap()
 
         override fun write(commands: Map<String, String>) {
-            val editor = prefs(context).edit()
-            for (command in AutomationShortcuts.commands) {
-                editor.remove("nonce_${command.shortcutName}")
+            prefs(context).commitChanges("Shortcut authority storage unavailable") {
+                for (command in AutomationShortcuts.commands) remove("nonce_${command.shortcutName}")
+                commands.forEach { (command, nonce) -> putString("nonce_$command", nonce) }
             }
-            commands.forEach { (command, nonce) -> editor.putString("nonce_$command", nonce) }
-            check(editor.commit()) { "Shortcut authority storage unavailable" }
         }
     })
 
@@ -81,9 +79,10 @@ object AutomationShortcuts {
         revision++
         needsRefresh = true
         consentWriteFailed = true
-        val editor = prefs(context).edit().putBoolean("enabled", value)
-        commands.forEach { editor.remove("nonce_${it.shortcutName}") }
-        check(editor.commit()) { "Shortcut consent storage unavailable" }
+        prefs(context).commitChanges("Shortcut consent storage unavailable") {
+            putBoolean("enabled", value)
+            commands.forEach { remove("nonce_${it.shortcutName}") }
+        }
         consentWriteFailed = false
     }
 
@@ -201,6 +200,21 @@ object AutomationShortcuts {
         manager.enableShortcuts(ids)
         return if (manager.setDynamicShortcuts(shortcuts)) LauncherResult.Installed(tokens)
             else LauncherResult.Failed
+    }
+
+    /** Launchers track shortcut launches. This covers the equivalent Stop action in the visible app. */
+    @MainThread
+    fun reportManualStop(context: Context) {
+        val optedIn = try { enabled(context) } catch (_: RuntimeException) { false }
+        if (!optedIn) return
+        val app = context.applicationContext
+        worker.execute {
+            try {
+                app.getSystemService(ShortcutManager::class.java)?.reportShortcutUsed(ID_PREFIX + AutomationCommand.STOP.shortcutName)
+            } catch (_: RuntimeException) {
+                // Launcher ranking is best effort. Its result is independent of the Stop command.
+            }
+        }
     }
 
     @MainThread

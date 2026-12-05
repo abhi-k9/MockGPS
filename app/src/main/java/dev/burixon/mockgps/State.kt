@@ -11,25 +11,32 @@ object State {
         val legacy = context.createDeviceProtectedStorageContext().getSharedPreferences("mockgps", Context.MODE_PRIVATE)
         if (p.getBoolean("migrated", false)) {
             // Retry privacy cleanup even if an earlier commit succeeded but legacy clearing failed.
-            if (legacy.all.isNotEmpty()) check(legacy.edit().clear().commit())
+            if (legacy.all.isNotEmpty()) legacy.commitChanges { clear() }
             return
         }
         val lat = legacy.getString("lat", null)?.toDoubleOrNull()
         val lon = legacy.getString("lon", null)?.toDoubleOrNull()
-        val editor = p.edit().putBoolean("migrated", true)
-            .putBoolean("legacy_unverified", legacy.all.isNotEmpty())
-        // Old zero/zero may have been a silent fallback. Require explicit reselection after upgrade.
-        if (lat != null && lon != null && validLat(lat) && validLon(lon) && !(lat == 0.0 && lon == 0.0)) {
-            editor.putString("lat", lat.toString()).putString("lon", lon.toString())
+        p.commitChanges {
+            putBoolean("migrated", true)
+            putBoolean("legacy_unverified", legacy.all.isNotEmpty())
+            // Old zero/zero may have been a silent fallback. Require explicit reselection after upgrade.
+            if (lat != null && lon != null && validLat(lat) && validLon(lon) && !(lat == 0.0 && lon == 0.0)) {
+                putString("lat", lat.toString())
+                putString("lon", lon.toString())
+            }
         }
-        check(editor.commit())
-        check(legacy.edit().clear().commit()) // clear genuine coordinates, open-control and boot flags
+        legacy.commitChanges { clear() } // clear genuine coordinates, open-control and boot flags
     }
     fun legacyProviderStateUnverified(context: Context): Boolean = prefs(context).getBoolean("legacy_unverified", false)
-    fun clearLegacyUncertainty(context: Context) { check(prefs(context).edit().putBoolean("legacy_unverified", false).commit()) }
+    fun clearLegacyUncertainty(context: Context) {
+        prefs(context).commitChanges { putBoolean("legacy_unverified", false) }
+    }
     fun setLocation(context: Context, lat: Double, lon: Double) {
         require(validLat(lat) && validLon(lon))
-        check(prefs(context).edit().putString("lat", lat.toString()).putString("lon", lon.toString()).commit())
+        prefs(context).commitChanges {
+            putString("lat", lat.toString())
+            putString("lon", lon.toString())
+        }
         ControlCenter.changed(context)
     }
     fun getLat(context: Context): Double? = prefs(context).getString("lat", null)?.toDoubleOrNull()?.takeIf(::validLat)
@@ -37,7 +44,7 @@ object State {
     fun isServiceRunning(context: Context): Boolean = ControlCenter.snapshot(context).service == dev.burixon.mockgps.core.ServiceState.INJECTING
     fun isBroadcastEnabled(context: Context): Boolean = AutomationAccess.isEnabled(context)
     fun setDrifting(context: Context, enabled: Boolean) {
-        check(prefs(context).edit().putBoolean("drifting", enabled).commit())
+        prefs(context).commitChanges { putBoolean("drifting", enabled) }
         ControlCenter.changed(context)
     }
     fun isDrifting(context: Context): Boolean = prefs(context).getBoolean("drifting", false)

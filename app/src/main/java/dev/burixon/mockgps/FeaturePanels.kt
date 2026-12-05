@@ -1,7 +1,6 @@
 package dev.burixon.mockgps
 
 import android.content.Intent
-import android.text.InputType
 import android.view.WindowManager
 import android.widget.CheckBox
 import android.widget.EditText
@@ -123,8 +122,8 @@ internal class FeaturePanels(private val activity: AppCompatActivity, private va
     }
     fun sessionLimit() {
         val input = EditText(activity).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(AutomationSettings.maxSessionMinutes(activity).toString()); selectAll()
+            setIntegerValue(AutomationSettings.maxSessionMinutes(activity).toLong())
+            selectAll()
             contentDescription = activity.getString(R.string.session_limit_description)
         }
         val dialog = MaterialAlertDialogBuilder(activity).setTitle(R.string.session_limit).setMessage(R.string.session_limit_description)

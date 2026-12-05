@@ -16,13 +16,21 @@ internal class PolicyStore(context: Context) {
             delaySeconds = prefs.getLong("delay", 120).coerceIn(0, 86400))
     }
     fun save(s: PolicySnapshot) {
-        check(prefs.edit().putInt("schema", 2).putString("mode", s.mode.name)
-            .putBoolean("temporary_active", s.temporary != null).putBoolean("desired", s.desired).putString("service", s.service.name)
-            .putString("providers", s.providers.name).putString("injection", s.injection.name)
-            .putString("result", s.result).putLong("generation", s.generation)
-            .putLong("pending", s.pendingAtElapsed ?: -1).putString("readiness", s.readiness.name)
-            .putLong("last_sequence", s.lastSequence).putLong("last_event", s.lastEventTime).putLong("delay", s.delaySeconds).commit()) {
-            "Policy storage unavailable"
+        prefs.commitChanges("Policy storage unavailable") {
+            putInt("schema", 2)
+            putString("mode", s.mode.name)
+            putBoolean("temporary_active", s.temporary != null)
+            putBoolean("desired", s.desired)
+            putString("service", s.service.name)
+            putString("providers", s.providers.name)
+            putString("injection", s.injection.name)
+            putString("result", s.result)
+            putLong("generation", s.generation)
+            putLong("pending", s.pendingAtElapsed ?: -1)
+            putString("readiness", s.readiness.name)
+            putLong("last_sequence", s.lastSequence)
+            putLong("last_event", s.lastEventTime)
+            putLong("delay", s.delaySeconds)
         }
     }
 }

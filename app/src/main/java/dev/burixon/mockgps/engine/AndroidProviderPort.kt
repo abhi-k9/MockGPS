@@ -1,10 +1,12 @@
 package dev.burixon.mockgps.engine
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.location.Location
 import android.location.LocationManager
 import android.location.provider.ProviderProperties
 import android.os.Build
+import dev.burixon.mockgps.commitChanges
 
 /** Uses only normal Developer Options test-provider APIs; Android supplies mock flags. */
 class AndroidProviderPort(context: Context) : ProviderPort {
@@ -15,10 +17,9 @@ class AndroidProviderPort(context: Context) : ProviderPort {
         MockProvider.entries.filter { journal.getBoolean(it.platformName, false) }.toSet()
 
     override fun markOwned(provider: MockProvider, owned: Boolean) {
-        check(journal.edit().putBoolean(provider.platformName, owned).commit()) { "Ownership persistence failed" }
+        journal.commitChanges("Ownership persistence failed") { putBoolean(provider.platformName, owned) }
     }
 
-    @Suppress("DEPRECATION")
     override fun add(provider: MockProvider) {
         val fine = provider == MockProvider.GPS
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -31,12 +32,20 @@ class AndroidProviderPort(context: Context) : ProviderPort {
                 .build()
             manager.addTestProvider(provider.platformName, properties)
         } else {
-            manager.addTestProvider(
-                provider.platformName, false, false, false, false,
-                true, true, true, ProviderProperties.POWER_USAGE_LOW,
-                if (fine) ProviderProperties.ACCURACY_FINE else ProviderProperties.ACCURACY_COARSE
-            )
+            addLegacyProvider(provider, fine)
         }
+    }
+
+    // The older overload takes the same power and accuracy integers. Kotlin inlines these
+    // constants, so Android 10 and 11 never load the API 31 ProviderProperties class here.
+    @SuppressLint("InlinedApi")
+    @Suppress("DEPRECATION")
+    private fun addLegacyProvider(provider: MockProvider, fine: Boolean) {
+        manager.addTestProvider(
+            provider.platformName, false, false, false, false,
+            true, true, true, ProviderProperties.POWER_USAGE_LOW,
+            if (fine) ProviderProperties.ACCURACY_FINE else ProviderProperties.ACCURACY_COARSE
+        )
     }
 
     override fun enable(provider: MockProvider) {

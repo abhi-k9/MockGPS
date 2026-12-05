@@ -61,7 +61,7 @@ No account, analytics, remote control server, or background-location permission 
 
 ## Development
 
-Use JDK 21, Android SDK platform 36, and build tools 36.0.0. The Gradle wrapper pins and verifies its distribution; dependency checksums are enforced.
+Use JDK 21, Android SDK platform 37.0, and build tools 36.0.0. The Gradle wrapper pins and verifies its distribution; dependency checksums are enforced.
 
 ```sh
 export JAVA_HOME=/path/to/jdk-21

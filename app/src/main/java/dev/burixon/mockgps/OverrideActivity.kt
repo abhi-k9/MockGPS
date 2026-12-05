@@ -5,7 +5,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.InputType
+import android.text.format.DateUtils
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -46,8 +46,8 @@ class OverrideActivity : AppCompatActivity() {
         val input = TextInputLayout(this).apply { hint = getString(R.string.duration_minutes) }
         duration = TextInputEditText(input.context).apply {
             id = R.id.overrideDuration
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText("15"); setSelectAllOnFocus(true)
+            setIntegerValue(15)
+            setSelectAllOnFocus(true)
         }
         input.addView(duration)
         column.addView(input)
@@ -55,7 +55,7 @@ class OverrideActivity : AppCompatActivity() {
         listOf(5, 15, 30, 60).forEach { minutes ->
             presets.addView(MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
                 text = getString(R.string.minutes_short, minutes)
-                setOnClickListener { duration.setText(minutes.toString()) }
+                setOnClickListener { duration.setIntegerValue(minutes.toLong()) }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
         column.addView(presets)
@@ -107,7 +107,7 @@ class OverrideActivity : AppCompatActivity() {
             if (remaining > 0) handler.postDelayed(tick, (remaining - 1) % 1000 + 1)
             val seconds = (remaining + 999) / 1000
             getString(if (timer.kind == OverrideKind.SIMULATE) R.string.timed_simulation_status else R.string.timed_stop_status,
-                seconds / 60, seconds % 60)
+                DateUtils.formatElapsedTime(seconds))
         }
         if (!precise) status.append("\n${getString(R.string.timer_precision_hint)}")
         allow.isVisible = s.mode == OperatingMode.FORCE_REAL

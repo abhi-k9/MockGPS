@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
+import androidx.core.net.toUri
 import androidx.core.content.ContextCompat
 import dev.burixon.mockgps.core.OperatingMode
 import dev.burixon.mockgps.core.ServiceState
@@ -431,7 +432,7 @@ class MockLocationService : Service() {
         state.temporary?.let { timer ->
             fun action(action: String, request: Int) = PendingIntent.getBroadcast(this, request,
                 Intent(this, OverrideActionReceiver::class.java).setAction(action)
-                    .setData(android.net.Uri.parse("mockgps://override/${timer.id}/$action")).putExtra("session", timer.id),
+                    .setData("mockgps://override/${timer.id}/$action".toUri()).putExtra("session", timer.id),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             builder.addAction(Notification.Action.Builder(null, "−5 min", action("reduce", 2021)).build())
                 .addAction(Notification.Action.Builder(null, "+5 min", action("extend", 2022)).build())

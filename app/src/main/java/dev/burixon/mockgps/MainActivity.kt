@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputType
+import android.text.format.DateUtils
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -28,6 +29,7 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
@@ -129,11 +131,11 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<View>(R.id.setupButton).setOnClickListener { setupPrerequisites() }
         findViewById<View>(R.id.autoButton).setOnClickListener { ControlCenter.selectAuto(this); render() }
-        findViewById<View>(R.id.forceRealButton).setOnClickListener { ControlCenter.forceReal(this); render() }
+        findViewById<View>(R.id.forceRealButton).setOnClickListener { stopFromControls(); render() }
         toggle.setOnClickListener {
             val state = ControlCenter.snapshot(this)
             if (state.desired || state.service in setOf(ServiceState.INJECTING, ServiceState.STARTING)) {
-                ControlCenter.forceReal(this)
+                stopFromControls()
             } else if (!hasLocationPermission() || !isMockLocationAllowed()) {
                 setupPrerequisites()
             } else if (State.getLat(this) == null || State.getLon(this) == null) {
@@ -199,6 +201,11 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.githubButton).setOnClickListener { openLink("https://github.com/abhi-k9/MockGPS") }
         findViewById<View>(R.id.helpButton).setOnClickListener { openLink("https://github.com/abhi-k9/MockGPS#get-started") }
         findViewById<TextView>(R.id.versionText).text = getString(R.string.version_attribution, BuildConfig.VERSION_NAME)
+    }
+
+    private fun stopFromControls() {
+        ControlCenter.forceReal(this)
+        AutomationShortcuts.reportManualStop(this)
     }
 
     private fun render() {
@@ -281,7 +288,7 @@ class MainActivity : AppCompatActivity() {
         val now = SystemClock.elapsedRealtime()
         s.temporary?.let {
             val seconds = ((it.endsAtElapsed - now).coerceAtLeast(0) + 999) / 1000
-            parts.add(getString(if (it.kind == dev.burixon.mockgps.core.OverrideKind.SIMULATE) R.string.timed_simulation_status else R.string.timed_stop_status, seconds / 60, seconds % 60))
+            parts.add(getString(if (it.kind == dev.burixon.mockgps.core.OverrideKind.SIMULATE) R.string.timed_simulation_status else R.string.timed_stop_status, DateUtils.formatElapsedTime(seconds)))
         }
         s.pendingAtElapsed?.let { parts.add(getString(R.string.delay_remaining, ((it - now).coerceAtLeast(0) + 999) / 1000)) }
         if (!s.desired) parts.add(ControlCenter.recoveryStatus())
@@ -423,8 +430,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDelayDialog() {
         val input = EditText(this).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER
-            setText(ControlCenter.snapshot(this@MainActivity).delaySeconds.toString())
+            setIntegerValue(ControlCenter.snapshot(this@MainActivity).delaySeconds)
             contentDescription = getString(R.string.delay_description)
             selectAll()
         }
@@ -449,7 +455,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
                 return
             }
-            preferences.edit().putBoolean("location_requested", true).apply()
+            preferences.edit { putBoolean("location_requested", true) }
             val permissions = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             if (Build.VERSION.SDK_INT >= 33) permissions += Manifest.permission.POST_NOTIFICATIONS
             permissionLauncher.launch(permissions.toTypedArray())

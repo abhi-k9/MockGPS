@@ -38,7 +38,7 @@ internal object LocationPresets {
         val array = JSONArray()
         values.forEach { array.put(JSONObject().put("id", it.id).put("name", it.name)
             .put("lat", it.point.latitude).put("lon", it.point.longitude).put("automation", it.automationAllowed)) }
-        try { check(prefs(context).edit().putString("values", array.toString()).commit()) }
+        try { prefs(context).commitChanges { putString("values", array.toString()) } }
         catch (failure: RuntimeException) { storageFailed = true; throw failure }
     }
 }
