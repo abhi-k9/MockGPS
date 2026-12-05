@@ -22,7 +22,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /** Real Android boundaries/storage, without starting an FGS or injecting location. */
 @RunWith(AndroidJUnit4::class)
@@ -281,7 +280,7 @@ class BoundaryInstrumentationTest {
                 delivered.countDown()
             }
         }, null, 99, null, null)
-        assertTrue("Explicit ordered control broadcast did not complete", delivered.await(10, TimeUnit.SECONDS))
+        delivered.awaitOrderedBroadcast()
         assertEquals("Only authenticated calls return sanitized state", accepted, hasPrivateExtras)
         return requireNotNull(result)
     }

@@ -521,7 +521,7 @@ class ReadinessSafetyInstrumentationTest {
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) { code = resultCode; delivered.countDown() }
             }, null, -1, null, null)
-        assertTrue(delivered.await(10, TimeUnit.SECONDS))
+        delivered.awaitOrderedBroadcast()
         assertEquals(0, code)
         val stopped = snapshot()
         assertEquals(OperatingMode.AUTO, stopped.mode)
@@ -644,7 +644,7 @@ class ReadinessSafetyInstrumentationTest {
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) { code = resultCode; delivered.countDown() }
             }, null, -1, null, null)
-        assertTrue(delivered.await(10, TimeUnit.SECONDS))
+        delivered.awaitOrderedBroadcast()
         assertEquals(1, code)
         assertEquals(before, snapshot())
         assertTrue(main { MockLocationService.hasOwnedProviders(context) })
@@ -668,7 +668,7 @@ class ReadinessSafetyInstrumentationTest {
         context.sendOrderedBroadcast(intent, null, object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) { code = resultCode; delivered.countDown() }
         }, null, -1, null, null)
-        assertTrue(delivered.await(10, TimeUnit.SECONDS))
+        delivered.awaitOrderedBroadcast()
         assertEquals(0, code)
         assertFalse(snapshot().desired)
         assertFalse(main { MockLocationService.hasOwnedProviders(context) })
