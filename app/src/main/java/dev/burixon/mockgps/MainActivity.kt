@@ -16,7 +16,6 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.text.InputType
 import android.text.format.DateUtils
 import android.view.View
 import android.view.WindowManager
@@ -43,6 +42,7 @@ import dev.burixon.mockgps.core.InjectionState
 import dev.burixon.mockgps.core.OperatingMode
 import dev.burixon.mockgps.core.ServiceState
 import dev.burixon.mockgps.core.ReadinessState
+import dev.burixon.mockgps.engine.Coordinates
 import java.util.Locale
 
 /** Hosts the map and local controls. User actions go through [ControlCenter], whose snapshots drive the screen. */
@@ -131,7 +131,10 @@ class MainActivity : AppCompatActivity() {
             toast(R.string.coordinates_copied)
         }
         findViewById<View>(R.id.setupButton).setOnClickListener { setupPrerequisites() }
-        findViewById<View>(R.id.autoButton).setOnClickListener { ControlCenter.selectAuto(this); render() }
+        findViewById<View>(R.id.autoButton).setOnClickListener {
+            // Auto and manual sessions share this selected button. Only leaving Keep stopped needs a transition.
+            if (ControlCenter.snapshot(this).mode == OperatingMode.FORCE_REAL) ControlCenter.selectAuto(this)
+        }
         findViewById<View>(R.id.forceRealButton).setOnClickListener { stopFromControls(); render() }
         toggle.setOnClickListener {
             val state = ControlCenter.snapshot(this)
@@ -231,7 +234,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.forceRealButton).isChecked = state.mode == OperatingMode.FORCE_REAL
         findViewById<View>(R.id.confirmPendingButton).isVisible = state.needsConfirmation
         findViewById<View>(R.id.reviewShortcutButton).isVisible = reviewPending
-        bindSwitch(broadcastSwitch, State.isBroadcastEnabled(this)) { ControlCenter.setIntegrationEnabled(this, it); render() }
+        val integrationEnabled = State.isBroadcastEnabled(this)
+        bindSwitch(broadcastSwitch, integrationEnabled) { ControlCenter.setIntegrationEnabled(this, it); render() }
+        findViewById<View>(R.id.showTokenButton).isEnabled = integrationEnabled
+        findViewById<View>(R.id.revokeTokenButton).isEnabled = integrationEnabled
         bindSwitch(shortcutsSwitch, AutomationShortcuts.enabled(this)) { ControlCenter.setShortcutsEnabled(this, it); render() }
         val unattendedEnabled = AutomationSettings.unattendedEnabled(this)
         bindSwitch(unattendedSwitch, unattendedEnabled, ::changeUnattendedApproval)
@@ -251,8 +257,9 @@ class MainActivity : AppCompatActivity() {
         val limit = AutomationSettings.maxSessionMinutes(this)
         findViewById<Button>(R.id.sessionLimitButton).text = if (limit == 0) getString(R.string.session_limit_unlimited)
             else getString(R.string.session_limit_current, limit)
-        findViewById<Button>(R.id.routePlaybackButton).setText(if (RoutePlayback.enabled(this)) R.string.route_playback_enabled else R.string.route_playback)
-        driftSwitch.isEnabled = !RoutePlayback.enabled(this)
+        val routeEnabled = RoutePlayback.enabled(this)
+        findViewById<Button>(R.id.routePlaybackButton).setText(if (routeEnabled) R.string.route_playback_enabled else R.string.route_playback)
+        driftSwitch.isEnabled = !routeEnabled
         bindSwitch(driftSwitch, State.isDrifting(this)) { State.setDrifting(this, it) }
         findViewById<Button>(R.id.delayButton).text = resources.getQuantityString(R.plurals.delay_seconds, state.delaySeconds.toInt(), state.delaySeconds)
         toggle.isEnabled = running || (state.temporary == null && state.mode != OperatingMode.FORCE_REAL && state.readiness != ReadinessState.BLOCKED)
@@ -269,14 +276,15 @@ class MainActivity : AppCompatActivity() {
         )
         val lat = State.getLat(this)
         val lon = State.getLon(this)
-        coordinates.text = if (lat != null && lon != null) String.format(Locale.US, "%.6f, %.6f", lat, lon)
+        val point = if (lat != null && lon != null) Coordinates(lat, lon) else null
+        coordinates.text = if (point != null) String.format(Locale.US, "%.6f, %.6f", point.latitude, point.longitude)
             else getString(R.string.no_location_selected)
-        findViewById<View>(R.id.copyCoordinatesButton).isEnabled = lat != null && lon != null
-        findViewById<View>(R.id.mockLocationButton).isEnabled = lat != null && lon != null
-        val ready = hasLocationPermission() && isMockLocationAllowed()
-        findViewById<View>(R.id.setupCard).isVisible = !ready
-        findViewById<TextView>(R.id.setupDescription).setText(if (!hasLocationPermission()) R.string.setup_location else R.string.select_mock_app)
-        locationMap.updateSelection()
+        findViewById<View>(R.id.copyCoordinatesButton).isEnabled = point != null
+        findViewById<View>(R.id.mockLocationButton).isEnabled = point != null
+        val hasPermission = hasLocationPermission()
+        findViewById<View>(R.id.setupCard).isVisible = !hasPermission || !isMockLocationAllowed()
+        findViewById<TextView>(R.id.setupDescription).setText(if (hasPermission) R.string.select_mock_app else R.string.setup_location)
+        locationMap.updateSelection(point, state.service == ServiceState.INJECTING)
         if (running) {
             stopLocationUpdates()
             locationMap.clearGenuine()
@@ -383,9 +391,7 @@ class MainActivity : AppCompatActivity() {
         fun field(label: Int, value: Double?) = EditText(this).apply {
             hint = getString(label)
             contentDescription = getString(label)
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
-            value?.let { setText(java.math.BigDecimal.valueOf(it).stripTrailingZeros().toPlainString()) }
-            setSingleLine(true)
+            setDecimalValue(value, signed = true)
             fields.addView(this)
         }
         val latitude = field(R.string.latitude, State.getLat(this))
@@ -394,8 +400,8 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.use_location, null).create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val lat = latitude.text.toString().toDoubleOrNull()
-                val lon = longitude.text.toString().toDoubleOrNull()
+                val lat = latitude.decimalValueOrNull()
+                val lon = longitude.decimalValueOrNull()
                 when {
                     lat == null || !State.validLat(lat) -> {
                         latitude.error = getString(R.string.invalid_latitude)

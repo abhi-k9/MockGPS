@@ -9,7 +9,7 @@ Requires Android 10 or newer. Built with Kotlin, Material Components, and MapLib
 1. Download the APK from [Releases](https://github.com/abhi-k9/MockGPS/releases).
 2. Enable Android **Developer options**, then select **MockGPS** as the mock location app.
 3. Open MockGPS and allow precise location. Allow notifications to see ongoing status and confirmation requests.
-4. Select a point on the map or enter coordinates. Tap **Allow simulation**, then **Start simulation**.
+4. Select a point on the map or enter coordinates using your keyboard’s decimal separator or a decimal point. Tap **Allow simulation**, then **Start simulation**.
 5. Tap **Stop simulation** to return to **Keep stopped** (Force real). This removes the mock providers. A fresh GPS fix may take longer.
 
 Use a separate location client to verify the result. Stop an older simulator before changing which app provides mock locations. Debug and release APKs have different signers and cannot update each other in place.

@@ -629,6 +629,27 @@ class ReadinessSafetyInstrumentationTest {
         assertFalse(snapshot().desired)
         assertFalse(main { MockLocationService.hasOwnedProviders(context) })
     }
+    @Test fun tappingSelectedAllowPreservesPendingRequestsAndActiveSimulation() {
+        fun tapAllow() = scenario!!.onActivity { activity ->
+            activity.findViewById<android.view.View>(R.id.autoButton).performClick()
+        }
+        main { ControlCenter.setDelay(context, 120) }
+        assertTrue(command("request_simulation").accepted)
+        val pending = snapshot()
+        assertNotNull(pending.pendingAtElapsed)
+        tapAllow()
+        assertEquals(pending, snapshot())
+
+        startManualAndAwaitInjection()
+        val active = snapshot()
+        tapAllow()
+        assertEquals(active, snapshot())
+        assertTrue(main { MockLocationService.hasOwnedProviders(context) })
+        scenario!!.onActivity { it.findViewById<android.view.View>(R.id.forceRealButton).performClick() }
+        assertEquals(OperatingMode.FORCE_REAL, snapshot().mode)
+        assertFalse(main { MockLocationService.hasOwnedProviders(context) })
+    }
+
     @Test fun repeatedManualStartKeepsTheRealSessionAndMalformedIpcCannotStopIt() {
         val generation = startManualAndAwaitInjection()
         val before = snapshot()

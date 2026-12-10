@@ -49,6 +49,34 @@ class PlaybackControlsInstrumentationTest {
         }
     }
 
+    @Test fun decimalEditorsRoundTripCoordinatesAndValidateTheEntireEntry() {
+        ActivityScenario.launch(OverrideActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                fun editor(locale: Locale): EditText {
+                    val config = Configuration(activity.resources.configuration).apply { setLocale(locale) }
+                    return EditText(ContextThemeWrapper(activity.createConfigurationContext(config), android.R.style.Theme_Material_Light))
+                }
+                val coordinate = editor(Locale.GERMANY)
+                coordinate.setDecimalValue(-0.000000123456789, signed = true)
+                assertEquals("-0,000000123456789", coordinate.text.toString())
+                assertEquals(-0.000000123456789, requireNotNull(coordinate.decimalValueOrNull()), 0.0)
+                coordinate.setText("-73.9857")
+                assertEquals(-73.9857, requireNotNull(coordinate.decimalValueOrNull()), 0.0)
+                for (invalid in listOf("1,2.3", "1,2x", "1 000", "NaN", "")) {
+                    coordinate.setText(invalid)
+                    assertNull("Invalid coordinate: $invalid", coordinate.decimalValueOrNull())
+                }
+
+                val speed = editor(Locale.forLanguageTag("ar-EG-u-nu-arab"))
+                speed.setDecimalValue(5.0, signed = false)
+                speed.setText("١٢٫٥")
+                assertEquals(12.5, requireNotNull(speed.decimalValueOrNull()), 0.0)
+                speed.setText("12.5")
+                assertEquals(12.5, requireNotNull(speed.decimalValueOrNull()), 0.0)
+            }
+        }
+    }
+
     @Test fun detailedWidgetKeepsTimerBetweenReadinessAndFooter() {
         ActivityScenario.launch(OverrideActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

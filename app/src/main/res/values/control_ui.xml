@@ -45,7 +45,7 @@
     <string name="shortcut_integration">App shortcuts</string>
     <string name="shortcut_description">Use with compatible launchers and Samsung Modes and Routines. Availability depends on your device. Requests need review and confirmation unless unattended automation is enabled.</string>
     <string name="shortcut_switch_description">Enable app shortcuts for compatible automation hosts</string>
-    <string name="integration_source_status">Each integration is optional. When both are enabled, both must request simulation. A pause or unknown state cancels pending work.</string>
+    <string name="integration_source_status">Each integration is optional. Every enabled readiness source must request simulation. A pause or unknown state cancels pending work.</string>
     <string name="location_drift">Location drift</string>
     <string name="location_drift_description">Small, bounded coordinate changes for testing.</string>
     <string name="credential_unavailable">Credential unavailable. Disable intent automation, then enable it to create a new credential.</string>

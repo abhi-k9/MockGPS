@@ -47,4 +47,6 @@ The worker returns the tokens that Android installed. The main looper saves them
 
 `ControlCenter.save` persists the transition, schedules its deadline, then notifies listeners on the main thread. The resumed activities render the snapshot. Only a visible, changing countdown schedules another UI update. Expiry and provider cleanup belong to `SessionDeadline` and the service. The main screen refreshes source names on control events and releases its genuine-location subscription when simulation starts or the activity pauses.
 
+The main screen passes the selected point and injection state to `LocationMap`. Changing the point updates the GeoJSON source. Starting or stopping injection changes the marker color. A style reload reattaches the layers and redraws the current selection even if the point stayed the same.
+
 MapLibre renders HTTPS OpenFreeMap data. Genuine location samples remain in memory and are used while the map is visible. Selected coordinates, presets, route points and map camera settings remain app-private and are excluded from backup and device transfer.

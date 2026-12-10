@@ -41,7 +41,6 @@ object State {
     }
     fun getLat(context: Context): Double? = prefs(context).getString("lat", null)?.toDoubleOrNull()?.takeIf(::validLat)
     fun getLon(context: Context): Double? = prefs(context).getString("lon", null)?.toDoubleOrNull()?.takeIf(::validLon)
-    fun isServiceRunning(context: Context): Boolean = ControlCenter.snapshot(context).service == dev.burixon.mockgps.core.ServiceState.INJECTING
     fun isBroadcastEnabled(context: Context): Boolean = AutomationAccess.isEnabled(context)
     fun setDrifting(context: Context, enabled: Boolean) {
         prefs(context).commitChanges { putBoolean("drifting", enabled) }
