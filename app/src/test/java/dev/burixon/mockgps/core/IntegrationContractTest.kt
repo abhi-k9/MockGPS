@@ -3,6 +3,7 @@ package dev.burixon.mockgps.core
 import org.junit.Assert.*
 import org.junit.Test
 
+/** Covers the rules shared by the Android receiver and credential store before a client can change policy. */
 class IntegrationContractTest {
     @Test fun presetCommandRequiresAnExactTypedIdentifier() {
         val raw = mapOf("api" to 3, "token" to "a".repeat(64), "command" to "select_preset", "event_time" to 1000L,

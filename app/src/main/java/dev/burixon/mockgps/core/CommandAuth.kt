@@ -21,6 +21,7 @@ object CommandAuth {
             extras["event_time"] as? Long ?: return null, extras["seq"] as? Long ?: return null, preset)
     }
 
+    /** Checks freshness and ordering against the caller’s stored counters. ControlCenter commits accepted mutations. */
     fun authorize(enabled: Boolean, expectedToken: String?, request: ExternalRequest, nowWall: Long, lastSequence: Long,
         lastEventTime: Long = -1, lastReadiness: ReadinessState = ReadinessState.UNKNOWN): AuthResult {
         fun reject(code: String) = AuthResult(false, code)

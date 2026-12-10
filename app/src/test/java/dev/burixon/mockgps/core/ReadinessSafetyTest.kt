@@ -3,6 +3,7 @@ package dev.burixon.mockgps.core
 import org.junit.Assert.*
 import org.junit.Test
 
+/** Delivers safety events at different points in a session, including between a start request and its callback. */
 class ReadinessSafetyTest {
     private fun event(s: PolicySnapshot, readiness: ReadinessState, seq: Long, time: Long = 1000 + seq) =
         Policy.reduce(s, PolicyEvent.Readiness(readiness, time, seq), 2000)

@@ -19,6 +19,7 @@ enum class AutomationCommand(
         const val API_VERSION = 3
 
         fun fromWire(value: String?): AutomationCommand? = entries.firstOrNull { it.wireName == value }
+        // Preset selection needs a preset ID and credential scope supplied by the broadcast interface.
         fun fromShortcut(value: String?): AutomationCommand? = entries.firstOrNull { it != SELECT_PRESET && it.shortcutName == value }
     }
 }

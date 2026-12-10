@@ -26,6 +26,7 @@ object OverridePolicy {
         require(durationMillis in 60_000..MAX_DURATION)
         // Persistent Keep stopped can only be cleared by an explicit local mode change.
         if (kind == OverrideKind.SIMULATE && s.mode == OperatingMode.FORCE_REAL) return s
+        // Replacing a timer keeps the underlying policy so expiry cannot resurrect the previous timer.
         val base = s.temporary?.restore(s) ?: s
         val timer = TemporaryOverride(s.generation + 1, kind, now + durationMillis,
             base.mode, base.desired, base.pendingAtElapsed, base.result)
@@ -54,6 +55,7 @@ object OverridePolicy {
     }
 }
 
+/** When both deadlines are due, the session limit forces a stop before the override can resume simulation. */
 enum class SessionExpiry { NONE, OVERRIDE, CEILING;
     companion object {
         fun at(s: PolicySnapshot, now: Long): SessionExpiry = when {

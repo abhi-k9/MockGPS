@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PolicyTest {
+    // Drive elapsed time explicitly so each test can deliver an alarm just before or at its deadline.
     private val now = 10_000L
     private fun reduce(s: PolicySnapshot, e: PolicyEvent, at: Long = now) = Policy.reduce(s, e, at)
     private fun auto() = reduce(PolicySnapshot(), PolicyEvent.SelectMode(OperatingMode.AUTO))

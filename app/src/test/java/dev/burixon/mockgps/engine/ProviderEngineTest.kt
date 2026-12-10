@@ -7,6 +7,7 @@ class ProviderEngineTest {
     private val point = Coordinates(50.06143, 19.93658)
     private val fix = MockFix(point, 1_000L, 1_000_000L)
 
+    /** Tracks the ownership journal separately from platform state so tests can fail either half of cleanup. */
     private class FakePort : ProviderPort {
         val owned = mutableSetOf<MockProvider>()
         val added = mutableSetOf<MockProvider>()

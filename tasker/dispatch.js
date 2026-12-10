@@ -16,6 +16,7 @@ if (valid) {
     // Never seed or reset automatically. Persist before sending; gaps are harmless.
     if (command !== 'status') { sequence += 1; setGlobal('MockGpsSeq', String(sequence)); }
     else sequence = 0; // Read-only status does not consume mutation ordering.
+    // Android's Intent URI prefixes encode the types that CommandAuth.parse expects (int, String, long).
     uri = 'intent:#Intent;action=dev.abhik.mockgps.CONTROL;' +
         'component=dev.abhik.mockgps/dev.burixon.mockgps.MockGpsReceiver;' +
         'i.api=3;S.token=' + token + ';S.command=' + command +

@@ -57,6 +57,7 @@ class AndroidProviderPort(context: Context) : ProviderPort {
             latitude = fix.coordinates.latitude
             longitude = fix.coordinates.longitude
             accuracy = fix.accuracyMeters
+            // Android clients use wall time to display a fix and elapsed time to determine its age.
             time = fix.wallTimeMillis
             elapsedRealtimeNanos = fix.elapsedRealtimeNanos
             altitude = fix.altitudeMeters

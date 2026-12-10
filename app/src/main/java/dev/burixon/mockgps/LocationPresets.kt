@@ -10,6 +10,7 @@ internal data class LocationPreset(val id: String, val name: String, val point: 
 
 /** Private user-selected locations. Automation access is opt-in for each individual preset. */
 internal object LocationPresets {
+    // After a failed commit the cached approval flags may differ from disk. Stop serving presets for this process.
     private var storageFailed = false
     private fun prefs(context: Context) = context.getSharedPreferences("location_presets", Context.MODE_PRIVATE)
     fun all(context: Context): List<LocationPreset> = readStoredJson {

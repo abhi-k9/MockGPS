@@ -4,6 +4,7 @@ import dev.burixon.mockgps.engine.Coordinates
 import org.junit.Assert.*
 import org.junit.Test
 
+/** Samples routes at explicit elapsed times, including turns and crossings of the date line. */
 class RoutePlanTest {
     @Test fun playbackMovesAndStopsWithoutLooping() {
         val route = RoutePlan(listOf(RoutePoint(Coordinates(0.0, 0.0), 10.0), RoutePoint(Coordinates(0.0, 0.001), 20.0)), 10.0)

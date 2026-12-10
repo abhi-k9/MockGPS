@@ -14,10 +14,14 @@ data class PolicySnapshot(
     val providers: ProviderState = ProviderState.UNKNOWN,
     val injection: InjectionState = InjectionState.UNKNOWN,
     val result: String = "RECOVERY_REQUIRED",
+    /** Alarms, confirmations, and service callbacks carry the generation of the request that created them. */
     val generation: Long = 0,
+    /** Earliest start review time in milliseconds since boot, including time spent asleep. */
     val pendingAtElapsed: Long? = null,
     val readiness: ReadinessState = ReadinessState.UNKNOWN,
+    /** Wall-clock observation time for the default integration. Scoped clients track their own. */
     val lastEventTime: Long = -1,
+    /** Highest mutation counter consumed for the default integration. */
     val lastSequence: Long = -1,
     val delaySeconds: Long = 120,
     val unattendedApproval: Boolean = false,
@@ -67,6 +71,7 @@ object Policy {
     fun reduce(s: PolicySnapshot, e: PolicyEvent, nowElapsed: Long): PolicySnapshot {
         val timer = s.temporary
         if (timer != null && (e is PolicyEvent.SourceReadiness || e is PolicyEvent.Readiness)) {
+            // Update the policy the timer will resume while keeping the current override in effect.
             val underlying = baseReduce(timer.restore(s), e, nowElapsed)
             return s.copy(readiness = underlying.readiness, lastEventTime = underlying.lastEventTime,
                 lastSequence = underlying.lastSequence, temporary = timer.capture(underlying))

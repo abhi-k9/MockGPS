@@ -3,6 +3,7 @@ plugins {
 }
 
 android {
+    // R and BuildConfig live in the source namespace. Android installs the app under applicationId below.
     namespace = "dev.burixon.mockgps"
     compileSdk = 37
     buildToolsVersion = "36.0.0"

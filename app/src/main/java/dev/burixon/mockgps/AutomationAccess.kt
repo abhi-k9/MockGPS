@@ -5,6 +5,7 @@ import java.security.SecureRandom
 
 /** Private credential-protected preferences; excluded from cloud backup and device transfer. */
 object AutomationAccess {
+    // A failed preferences commit can still change the in-memory token. Block access until a write succeeds.
     private var storageFailed = false
     private fun prefs(context: Context) = context.getSharedPreferences("automation_access", Context.MODE_PRIVATE)
     fun isEnabled(context: Context): Boolean = !storageFailed && prefs(context).getBoolean("enabled", false)

@@ -7,6 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Exercises the same observation through authorization and policy, including timestamp ties and delayed safety reports. */
 class ObservationOrderingTest {
     private val token = "a".repeat(64)
 

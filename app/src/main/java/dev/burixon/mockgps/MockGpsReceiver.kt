@@ -20,6 +20,7 @@ class MockGpsReceiver : BroadcastReceiver() {
             val request = CommandAuth.parse(raw) ?: run { reject(context, "MALFORMED_REQUEST"); return }
             val result = ControlCenter.external(context, request)
             if (!result.accepted) { reject(context, result.code); return }
+            // Ordered callers get a snapshot after command acceptance. Keep coordinates and credentials out of the reply.
             if (isOrderedBroadcast) {
                 resultCode = 0
                 resultData = "ACCEPTED"

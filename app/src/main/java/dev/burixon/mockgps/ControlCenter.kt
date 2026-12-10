@@ -47,6 +47,7 @@ object ControlCenter {
     private const val CHANNEL = "automation_requests"
 
     private fun checkThread() = check(Looper.myLooper() == Looper.getMainLooper())
+    /** On first access in a process, recover saved settings and reconcile provider ownership before serving requests. */
     private fun ensure(context: Context): PolicySnapshot {
         checkThread()
         state?.let { return it }
@@ -81,6 +82,7 @@ object ControlCenter {
             TileService.requestListeningState(context, ComponentName(context, OverrideTileService::class.java))
         } finally { notifying = false }
     }
+    /** A successful commit makes the new snapshot visible. Listeners can synchronously trigger another transition. */
     private fun save(context: Context, s: PolicySnapshot): Boolean {
         val previous = state
         try {
@@ -259,6 +261,7 @@ object ControlCenter {
             serviceFailed(activity, next.generation, "BACKGROUND_START_REJECTED", false)
         }
     }
+    /** The service checks this on intent delivery and before each fix, since Stop can supersede a queued start. */
     fun canRun(context: Context, generation: Long): Boolean {
         val s = ensure(context)
         return s.desired && s.generation == generation && s.mode != OperatingMode.FORCE_REAL &&
@@ -301,6 +304,7 @@ object ControlCenter {
             injection = if (uncertain) InjectionState.UNKNOWN else InjectionState.NONE,
             result = if (uncertain) "CLEANUP_UNCERTAIN" else "STOPPED"))
     }
+    // Rebuild the set of voters after configuration changes. Only clients with readiness scope participate.
     private fun freshSources(context: Context) = SourceAgreement(
         AutomationAccess.isEnabled(context), AutomationShortcuts.enabled(context),
         clients = runCatching { IntegrationClients.all(context).filter { ClientScope.READINESS in it.scopes }
@@ -377,6 +381,8 @@ object ControlCenter {
                 readinessTransition(context, s, next)
             }
         }
+        // Cleanup can fail after a command consumes its counter. A retry would then be a replay.
+        // Selecting a preset also requires the new coordinates to have been saved.
         val acceptedDurably = persisted || (command != AutomationCommand.SELECT_PRESET &&
             ((client == null && durableLastSequence >= request.sequence) ||
                 (client != null && ensure(context).result == "CLEANUP_UNCERTAIN")))
@@ -548,6 +554,7 @@ object ControlCenter {
             MockLocationService.releaseTemporary()
             return
         }
+        // Expiry may run in the background. Restoration can reuse only a session already admitted by Android.
         if (next.desired) {
             if (save(context, committed.copy(desired = true, service = ServiceState.STARTING)) &&
                 ensure(context).generation == next.generation && !MockLocationService.startAdmitted(context, next.generation)) {

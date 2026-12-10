@@ -1,5 +1,6 @@
 package dev.burixon.mockgps.core
 
+/** Permissions granted to an individual integration. Stop and preset selection each require their own grant. */
 enum class ClientScope { STATUS, READINESS, STOP, SELECT_PRESET;
     fun permits(command: AutomationCommand): Boolean = when (command) {
         AutomationCommand.STATUS -> this == STATUS

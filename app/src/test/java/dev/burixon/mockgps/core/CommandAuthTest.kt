@@ -5,6 +5,7 @@ import org.junit.Test
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
+/** Exercises protocol validation with explicit times and counters so freshness boundaries are reproducible. */
 class CommandAuthTest {
     private val token = "0123456789abcdef".repeat(4)
     private val now = 1_700_000_100_000L

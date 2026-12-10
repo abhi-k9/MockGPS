@@ -21,6 +21,7 @@ internal object RoutePlayback {
         RoutePlan(points, prefs(context).getFloat("speed", 1.4f).toDouble())
     }
     fun save(context: Context, points: List<RoutePoint>) {
+        // Reuse playback’s geometry checks before replacing the saved route, even when playback is disabled.
         RoutePlan(points, 1.4)
         val array = JSONArray()
         points.forEach { array.put(JSONArray().put(it.point.latitude).put(it.point.longitude).put(it.altitude)) }

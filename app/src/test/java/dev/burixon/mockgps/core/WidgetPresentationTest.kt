@@ -3,6 +3,7 @@ package dev.burixon.mockgps.core
 import org.junit.Assert.*
 import org.junit.Test
 
+/** Checks status and deadline selection before the Android widget adapter builds its RemoteViews. */
 class WidgetPresentationTest {
     private fun active() = PolicySnapshot(mode = OperatingMode.AUTO, desired = true,
         service = ServiceState.INJECTING, providers = ProviderState.READY, injection = InjectionState.CONFIRMED)

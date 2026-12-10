@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 
+/** Mark copied values as sensitive and clear a matching clip after a minute if Android permits access. */
 internal object SensitiveClipboard {
     fun copy(context: Context, label: String, value: String) {
         val clipboard = context.applicationContext.getSystemService(ClipboardManager::class.java)

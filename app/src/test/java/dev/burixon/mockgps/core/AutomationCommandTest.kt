@@ -3,6 +3,7 @@ package dev.burixon.mockgps.core
 import org.junit.Assert.*
 import org.junit.Test
 
+/** These literal names form the published protocol. Renaming a Kotlin enum entry must preserve its wire spelling. */
 class AutomationCommandTest {
     @Test fun everyTransportUsesTheSameContextNeutralCommands() {
         val names = setOf("pause", "request_simulation", "unknown", "stop", "status", "select_preset")
