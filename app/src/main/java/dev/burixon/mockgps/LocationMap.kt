@@ -55,6 +55,7 @@ internal class LocationMap(
 
     private fun loadStyle() {
         map?.setStyle("https://tiles.openfreemap.org/styles/liberty") { style ->
+            // Sources belong to a MapLibre style. Recreate both markers when retrying a style load.
             selectedSource = GeoJsonSource("selected-location")
             genuineSource = GeoJsonSource("genuine-location")
             style.addSource(genuineSource!!)

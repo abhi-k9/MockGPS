@@ -6,6 +6,7 @@ import dev.burixon.mockgps.core.*
 /** Credential-protected, backup-excluded policy snapshot; one atomic preference transaction. */
 internal class PolicyStore(context: Context) {
     private val prefs = context.getSharedPreferences("control_policy", Context.MODE_PRIVATE)
+    /** Restore mode, delay, and replay counters. A new process needs fresh evidence of readiness and injection. */
     fun load(): PolicySnapshot {
         val mode = runCatching { OperatingMode.valueOf(prefs.getString("mode", "FORCE_REAL")!!) }
             .getOrDefault(OperatingMode.FORCE_REAL)

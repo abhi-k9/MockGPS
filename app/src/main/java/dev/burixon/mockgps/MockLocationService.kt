@@ -122,6 +122,7 @@ class MockLocationService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var engine: ProviderEngine
+    // A negative generation means there is no injection session. The service may still be armed and idle.
     private var generation = -1L
     private var stopping = false
     private var destroying = false
@@ -153,6 +154,7 @@ class MockLocationService : Service() {
 
         private fun publishTick() {
             if (stopping) return
+            // Expiry can restore another session synchronously. Abandon this tick if its generation changes.
             val tickGeneration = generation
             ControlCenter.expireSessions(this@MockLocationService)
             if (generation != tickGeneration || stopping) return
@@ -323,6 +325,7 @@ class MockLocationService : Service() {
             clearDrift()
             return base
         }
+        // Each offset starts at the selected coordinates so successive drifts stay within the configured radius.
         val now = SystemClock.elapsedRealtime()
         if (driftBase != base || driftPoint == null || now >= nextDriftAt) {
             driftPoint = base.offset(Random.nextDouble(2.0, 15.0), Random.nextDouble(0.0, Math.PI * 2.0))
@@ -426,6 +429,7 @@ class MockLocationService : Service() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
+        // Notification.Builder takes wall time. Convert only for display and keep expiry on the elapsed clock.
         val end = listOfNotNull(state.temporary?.endsAtElapsed, state.sessionEndsAtElapsed).minOrNull()
         if (end != null) builder.setWhen(System.currentTimeMillis() + (end - SystemClock.elapsedRealtime()).coerceAtLeast(0))
             .setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)

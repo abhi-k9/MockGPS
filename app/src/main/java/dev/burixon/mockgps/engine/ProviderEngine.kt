@@ -96,6 +96,7 @@ class ProviderEngine(private val port: ProviderPort) {
         return EngineResult(true, "PROVIDERS_READY", providersReady = ready.size)
     }
 
+    /** Publish one fix to both providers. A partial delivery reports the accepted count and triggers cleanup. */
     fun publish(fix: MockFix): EngineResult {
         if (!fix.valid) {
             val cleanup = stop()

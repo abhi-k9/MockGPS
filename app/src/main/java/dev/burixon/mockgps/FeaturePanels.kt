@@ -92,6 +92,7 @@ internal class FeaturePanels(private val activity: AppCompatActivity, private va
                 val selected = scopes.filterIndexed { index, _ -> checks[index].isChecked }.toSet()
                 if (label.isBlank() || label.length > 80 || selected.isEmpty()) name.error = activity.getString(R.string.invalid_name_and_scope)
                 else guarded {
+                    // Stop under the old set of clients first, then rebuild readiness with the new client included.
                     ControlCenter.clientsChanged(activity)
                     val value = IntegrationClients.add(activity, label, selected)
                     ControlCenter.clientsChanged(activity)

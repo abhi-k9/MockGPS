@@ -3,6 +3,7 @@ package dev.burixon.mockgps.core
 import org.junit.Assert.*
 import org.junit.Test
 
+/** Supplies policy snapshots directly so tile actions and labels can be checked without binding SystemUI. */
 class TilePresentationTest {
     @Test fun forceRealReportsPolicyWithoutClaimingGenuineFix() {
         val tile = TilePresentation.from(PolicySnapshot(

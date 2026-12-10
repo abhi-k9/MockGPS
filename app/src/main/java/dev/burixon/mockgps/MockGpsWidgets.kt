@@ -41,6 +41,7 @@ internal object MockGpsWidgets {
     private val handler = Handler(Looper.getMainLooper())
     private var queued = false
 
+    /** Collapse consecutive policy notifications into one render of the latest snapshot on the main looper. */
     fun requestUpdate(context: Context) {
         if (queued) return
         queued = true

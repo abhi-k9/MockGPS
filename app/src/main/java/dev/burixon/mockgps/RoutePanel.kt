@@ -11,6 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.concurrent.Executors
 
+/** Owns the activity’s GPX import worker. [close] discards outstanding results when the screen is destroyed. */
 internal class RoutePanel(private val activity: AppCompatActivity, private val changed: () -> Unit) {
     private val worker = Executors.newSingleThreadExecutor()
     private var closed = false
@@ -58,6 +59,7 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
                 val bytes = requireNotNull(activity.contentResolver.openInputStream(uri)).use { stream ->
                     val output = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(8192)
+                    // Document providers can stream unknown lengths. Enforce the byte limit as chunks arrive.
                     while (true) {
                         check(!Thread.currentThread().isInterrupted)
                         val count = stream.read(buffer)
@@ -99,6 +101,7 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
                     val route = requireNotNull(RoutePlayback.load(activity))
                     ControlCenter.forceReal(activity)
                     check(ControlCenter.chooseLocation(activity, route.points.first().point.latitude, route.points.first().point.longitude))
+                    // The editor accepts km/h. RoutePlan measures distances in metres and speed in m/s.
                     RoutePlayback.configure(activity, true, (speed / 3.6).coerceIn(0.1, 100.0))
                     dialog.dismiss()
                 }

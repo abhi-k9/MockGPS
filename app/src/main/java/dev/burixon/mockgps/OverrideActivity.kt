@@ -45,6 +45,7 @@ class OverrideActivity : AppCompatActivity() {
         column.addView(TextView(this).apply { setText(R.string.override_description); setPadding(0, 16, 0, 16) })
         val input = TextInputLayout(this).apply { hint = getString(R.string.duration_minutes) }
         duration = TextInputEditText(input.context).apply {
+            // A stable view ID lets Android restore what the user typed across activity recreation.
             id = R.id.overrideDuration
             setIntegerValue(15)
             setSelectAllOnFocus(true)

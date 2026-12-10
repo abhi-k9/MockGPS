@@ -42,6 +42,7 @@ internal object IntegrationClients {
         return client
     }
     fun remove(context: Context, id: String) = write(context, all(context).filterNot { it.id == id })
+    /** Advance only the issuing client’s counter. A delayed safety event may consume a sequence without advancing time. */
     fun consume(context: Context, client: IntegrationClient, sequence: Long, time: Long) =
         write(context, all(context).map { if (it.id == client.id) it.copy(lastSequence = sequence, lastEventTime = maxOf(time, it.lastEventTime)) else it })
 

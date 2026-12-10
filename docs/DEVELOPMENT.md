@@ -1,22 +1,48 @@
 # Development
 
-## Toolchain
+## Build your first debug APK
 
-- JDK 21 (including `javac`)
-- Android SDK platform 37.0 and build tools 36.0.0
-- Bash, Python 3, curl, and unzip for the SDK bootstrap
-- Node.js only for the optional Tasker dispatcher model tests
-
-Open the project in Android Studio, or use the pinned Gradle wrapper from the repository root.
+Clone the project. Run subsequent build commands from its root directory.
 
 ```sh
-export JAVA_HOME=/path/to/jdk-21
-export ANDROID_HOME=/path/to/android-sdk
-scripts/setup-android-sdk.sh "$ANDROID_HOME"
-scripts/android-build.sh
+git clone https://github.com/abhi-k9/MockGPS.git
+cd MockGPS
 ```
 
-By default the SDK bootstrap installs build prerequisites. Pass `--with-emulator` after the SDK path to install the emulator and API 36 system image. Create and start a disposable AVD before running device tests. Installation accepts the Android SDK licenses; review Google's terms before running it.
+Install a JDK 21 that includes `javac`. The Gradle wrapper downloads the pinned Gradle distribution on first use. Choose one setup path.
+
+- **Android Studio (all platforms).** Open the cloned directory. Set the Gradle JDK to JDK 21. In **SDK Manager**, install Android SDK Platform 37.0, Android SDK Build-Tools 36.0.0, and Android SDK Platform-Tools. Use **Show Package Details** to select specific versions. Sync the project, select the `app` run configuration, and choose the `debug` build variant.
+- **Linux x86_64 command line.** Set the paths below for your machine. The bootstrap uses Bash, curl, unzip, and sha256sum. It accepts the Android SDK licenses during installation, so review Google’s terms first.
+
+```sh
+export JAVA_HOME=/absolute/path/to/jdk-21
+export ANDROID_HOME=/absolute/path/to/android-sdk
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$PATH"
+scripts/setup-android-sdk.sh "$ANDROID_HOME"
+./gradlew :app:assembleDebug
+```
+
+A successful debug build writes `app/build/outputs/apk/debug/app-debug.apk`. On Windows use `gradlew.bat` for the Gradle commands in this guide.
+
+## Run it on an emulator
+
+1. In Android Studio’s **Device Manager**, create and start an Android 16 (API 36) virtual device. For a Linux command-line setup, passing `--with-emulator` after the SDK path in the bootstrap also installs the emulator and the API 36 Google APIs x86_64 image.
+2. Select the emulator and click **Run**. From a terminal with one emulator connected, use `./gradlew :app:installDebug`, then open **MockGPS** from the app launcher.
+3. Grant precise location access and select **MockGPS** under **Developer options → Select mock location app** on the emulator.
+4. Tap a point on the map or enter coordinates. Tap **Allow simulation**, then **Start simulation**. The status changes to **Simulating location** after both providers accept the first fix. Tap **Stop simulation** and check that **Keep stopped** is selected.
+
+The installed application ID is `dev.abhik.mockgps`. The Kotlin package and generated resource namespace are `dev.burixon.mockgps`. Use the application ID for Android package commands and the Kotlin package to find a class.
+
+## Find the code for a change
+
+| If you’re changing | Start here | Check your change with |
+| --- | --- | --- |
+| When simulation can start or stop | [Policy.kt](../app/src/main/java/dev/burixon/mockgps/core/Policy.kt) computes the next state. [ControlCenter.kt](../app/src/main/java/dev/burixon/mockgps/ControlCenter.kt) commits it and acts on it. | [PolicyTest.kt](../app/src/test/java/dev/burixon/mockgps/core/PolicyTest.kt) |
+| What Android receives for each fix | [MockLocationService.kt](../app/src/main/java/dev/burixon/mockgps/MockLocationService.kt) schedules updates. [ProviderEngine.kt](../app/src/main/java/dev/burixon/mockgps/engine/ProviderEngine.kt) publishes and cleans up. | [ProviderEngineTest.kt](../app/src/test/java/dev/burixon/mockgps/engine/ProviderEngineTest.kt) |
+| Map controls, buttons, or status text | [MainActivity.kt](../app/src/main/java/dev/burixon/mockgps/MainActivity.kt) binds the [screen layout](../app/src/main/res/layout/activity_main.xml) to the current state. | The emulator walkthrough above |
+| Commands from automation apps | [MockGpsReceiver.kt](../app/src/main/java/dev/burixon/mockgps/MockGpsReceiver.kt) reads the broadcast. The [automation reference](AUTOMATION.md) defines the wire format. | [CommandAuthTest.kt](../app/src/test/java/dev/burixon/mockgps/core/CommandAuthTest.kt) and the Tasker check below |
+
+For timers, routes, shortcuts, and widgets, see the [architecture guide](ARCHITECTURE.md).
 
 ## Useful commands
 
@@ -30,10 +56,13 @@ scripts/check-android.sh
 # Unsigned release APK
 ./gradlew :app:assembleRelease
 
-# Optional Tasker dispatcher checks
+# Tasker dispatcher checks (Node.js, also run in CI)
 node scripts/test-tasker-dispatch.cjs
 
-# Optional device tests, using an already connected device
+# Broader local build, including release and instrumentation APKs
+scripts/android-build.sh
+
+# Optional device tests, using a running disposable emulator
 ./gradlew :app:connectedDebugAndroidTest
 ```
 

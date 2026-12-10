@@ -23,6 +23,13 @@ The policy distinguishes selected mode, desired simulation, service admission, p
 
 Route playback uses bounded UTF-8 GPX, rejects DTD/entity declarations before parsing, denies external entity resolution, limits XML depth/elements/points and validates every coordinate. Great-circle interpolation uses elapsed progress at a configured constant speed. Playback supplies speed, heading and altitude, disables drift and stops at completion. Each new injection session starts at the beginning; there is no automatic looping.
 
+## Follow a manual start to the first fix
+
+1. In [MainActivity](../app/src/main/java/dev/burixon/mockgps/MainActivity.kt), **Allow simulation** selects Auto. **Start simulation** calls `ControlCenter.manualStart`. In [Policy](../app/src/main/java/dev/burixon/mockgps/core/Policy.kt), the `ManualStart` event records the intent to simulate and assigns a generation to the request.
+2. [ControlCenter.begin](../app/src/main/java/dev/burixon/mockgps/ControlCenter.kt) checks activity focus, the selected point, and precise location permission. It cleans up old providers, persists the new start, and passes the generation to the service. If the user taps Stop before Android delivers the intent, the generation check discards that start.
+3. [MockLocationService](../app/src/main/java/dev/burixon/mockgps/MockLocationService.kt) promotes itself to the foreground. [ProviderEngine.start](../app/src/main/java/dev/burixon/mockgps/engine/ProviderEngine.kt) records ownership of each provider before asking Android to add and enable it. That record lets the next process clean up after an interruption.
+4. The service publishes the first fix to the GPS and network providers. After both accept it, `ControlCenter.serviceInjected` commits the observed state and the screen shows **Simulating location**. **Stop simulation** calls `forceReal`, advances the generation, and removes the owned providers.
+
 ## How launcher shortcuts are refreshed
 
 `AutomationShortcuts` keeps consent and one-use tokens on the main looper with `ControlCenter`. Turning shortcuts off or changing unattended approval revokes the old tokens immediately. One worker queries and updates Android’s `ShortcutManager`. App resume and shortcut launches can share a refresh already in progress. A shortcut launch hands the refresh to a private broadcast receiver so Android keeps the process active after the invisible activity finishes.

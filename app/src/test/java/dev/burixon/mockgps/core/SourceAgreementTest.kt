@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SourceAgreementTest {
+    // Reuse one store across authority instances to model process recreation after a nonce is consumed.
     private class DurableAuthorityStore : ShortcutAuthorityStore {
         var values = emptyMap<String, String>()
         var unavailable = false

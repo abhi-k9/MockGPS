@@ -9,8 +9,8 @@ Requires Android 10 or newer. Built with Kotlin, Material Components, and MapLib
 1. Download the APK from [Releases](https://github.com/abhi-k9/MockGPS/releases).
 2. Enable Android **Developer options**, then select **MockGPS** as the mock location app.
 3. Open MockGPS and allow precise location. Allow notifications to see ongoing status and confirmation requests.
-4. Select a point on the map or enter coordinates, then start simulation from the app.
-5. Stop simulation with **Force real**. This removes the mock providers; it does not guarantee that your device has acquired a fresh GPS fix.
+4. Select a point on the map or enter coordinates. Tap **Allow simulation**, then **Start simulation**.
+5. Tap **Stop simulation** to return to **Keep stopped** (Force real). This removes the mock providers. A fresh GPS fix may take longer.
 
 Use a separate location client to verify the result. Stop an older simulator before changing which app provides mock locations. Debug and release APKs have different signers and cannot update each other in place.
 
@@ -61,15 +61,8 @@ No account, analytics, remote control server, or background-location permission 
 
 ## Development
 
-Use JDK 21, Android SDK platform 37.0, and build tools 36.0.0. The Gradle wrapper pins and verifies its distribution; dependency checksums are enforced.
+To build MockGPS from source, follow the [developer guide](docs/DEVELOPMENT.md). It walks through the first debug build, installing it on an emulator, and running a simulation. The [architecture guide](docs/ARCHITECTURE.md) follows a start request from the button tap to the first accepted location.
 
-```sh
-export JAVA_HOME=/path/to/jdk-21
-export ANDROID_HOME=/path/to/android-sdk
-scripts/setup-android-sdk.sh "$ANDROID_HOME"
-scripts/android-build.sh
-```
-
-See [development](docs/DEVELOPMENT.md), [architecture](docs/ARCHITECTURE.md), [release signing](docs/RELEASING.md), and [security](SECURITY.md). CI runs one debug build, JVM tests, and lint; it does not run emulators.
+For signing and distribution, see [release signing](docs/RELEASING.md). For security reports and the app’s trust boundaries, see [security](SECURITY.md).
 
 Licensed under [GPL-3.0](LICENSE). Derived from [MockGPS2](https://github.com/abhi-k9/MockGPS2) and [BuriXon-code/MockGPS](https://github.com/BuriXon-code/MockGPS). See [attribution](ATTRIBUTION.md).

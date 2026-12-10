@@ -45,6 +45,7 @@ import dev.burixon.mockgps.core.ServiceState
 import dev.burixon.mockgps.core.ReadinessState
 import java.util.Locale
 
+/** Hosts the map and local controls. User actions go through [ControlCenter], whose snapshots drive the screen. */
 class MainActivity : AppCompatActivity() {
     private lateinit var locationMap: LocationMap
     private lateinit var drawer: DrawerLayout
@@ -301,6 +302,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    // Rendering a saved preference must not invoke the listener that changes it.
     private fun bindSwitch(view: CompoundButton, enabled: Boolean, action: (Boolean) -> Unit) {
         view.setOnCheckedChangeListener(null)
         view.isChecked = enabled
@@ -329,6 +331,7 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    // The confirmation dialog owns window focus until dismissal. Arming needs the activity to have regained it.
     private fun applyPendingUnattendedChoice() {
         if (!resumed || !hasWindowFocus()) return
         val enabled = pendingUnattendedChoice ?: return

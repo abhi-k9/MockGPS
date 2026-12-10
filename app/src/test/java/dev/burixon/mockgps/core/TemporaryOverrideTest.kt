@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TemporaryOverrideTest {
+    // Begin with a confirmed session so expiry can exercise restoration of an already active policy.
     private fun active() = PolicySnapshot(mode = OperatingMode.AUTO, desired = true,
         service = ServiceState.INJECTING, providers = ProviderState.READY, injection = InjectionState.CONFIRMED,
         readiness = ReadinessState.READY, unattendedApproval = true, delaySeconds = 5)

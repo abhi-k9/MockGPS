@@ -44,6 +44,7 @@ object AutomationSettings {
     fun maxSessionMinutes(context: Context): Int = maxSessionFallback ?: preferences(context).getInt("max_session_minutes", 0).coerceIn(0, 1440)
     internal fun setMaxSessionMinutes(context: Context, minutes: Int) {
         require(minutes in 0..1440)
+        // Keep enforcing the previous limit if the edited value reaches memory but fails to reach disk.
         val previous = maxSessionMinutes(context)
         try {
             preferences(context).commitChanges { putInt("max_session_minutes", minutes) }

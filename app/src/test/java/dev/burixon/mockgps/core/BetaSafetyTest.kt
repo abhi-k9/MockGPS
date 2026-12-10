@@ -22,6 +22,7 @@ class BetaSafetyTest {
     }
 
     @Test fun randomizedSafetyEventsCannotResurrectCanceledGenerations() {
+        // A fixed seed makes every sequence of safety events reproducible when an assertion fails.
         val random = Random(427)
         var s = PolicySnapshot(mode = OperatingMode.AUTO)
         repeat(1000) { seq ->

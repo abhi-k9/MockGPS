@@ -37,6 +37,7 @@ class RoutePlan(points: List<RoutePoint>, val speedMetersPerSecond: Double) {
         val lat2 = Math.toRadians(b.point.latitude); val lon2 = Math.toRadians(b.point.longitude)
         val angular = length / 6_371_000.0
         val divisor = sin(angular)
+        // Interpolate unit vectors on the sphere so a leg crossing ±180° follows the short arc.
         val point = if (abs(divisor) < 1e-10) b.point else {
             val first = sin((1 - fraction) * angular) / divisor
             val second = sin(fraction * angular) / divisor

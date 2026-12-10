@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class UnattendedApprovalTest {
+    // Start both approval paths from the same pending request so only the consent setting differs.
     private fun pending(unattended: Boolean = true): PolicySnapshot {
         val base = PolicySnapshot(mode = OperatingMode.AUTO, unattendedApproval = unattended, delaySeconds = 5)
         return Policy.reduce(base, PolicyEvent.Readiness(ReadinessState.READY, 100, 1), 1_000)

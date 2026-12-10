@@ -16,6 +16,7 @@ data class SourceAgreement(
             else -> ReadinessState.READY
         }
     }
+    // When any source reports blocked or unknown, every previously ready peer must report again.
     fun external(state: ReadinessState) = copy(external = state,
         shortcuts = if (state != ReadinessState.READY && shortcuts == ReadinessState.READY) ReadinessState.UNKNOWN else shortcuts,
         clients = if (state != ReadinessState.READY) clients.mapValues { if (it.value == ReadinessState.READY) ReadinessState.UNKNOWN else it.value } else clients)

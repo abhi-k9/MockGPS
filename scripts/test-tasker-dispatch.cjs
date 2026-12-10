@@ -7,6 +7,7 @@ const source = fs.readFileSync(path.join(__dirname, '../tasker/dispatch.js'), 'u
 const protocol = fs.readFileSync(path.join(__dirname, '../app/src/main/java/dev/burixon/mockgps/core/AutomationCommand.kt'), 'utf8');
 const apiVersion = Number(protocol.match(/const val API_VERSION = (\d+)/)[1]);
 assert.equal(apiVersion, 3);
+// Globals survive dispatcher calls in Tasker. Locals and the script context belong to one invocation.
 function run(globals, locals = {}) {
   vm.runInNewContext(source, {
     global: name => globals[name], local: name => locals[name],

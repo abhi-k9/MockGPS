@@ -26,6 +26,7 @@ unset MOCKGPS_SIGNING_KEYSTORE_BASE64
 [[ -s "$signing_tmp/release.keystore" ]] || { echo 'Release keystore is empty.' >&2; exit 2; }
 mkdir -- "$signing_tmp/assets"
 signed_apk="$signing_tmp/assets/MockGPS-$version.apk"
+# Align first because changing the APK after signing invalidates its signature.
 "$build_tools/zipalign" -P 16 -f 4 "$1" "$signing_tmp/aligned.apk"
 "$build_tools/apksigner" sign --ks "$signing_tmp/release.keystore" \
   --ks-key-alias "$MOCKGPS_SIGNING_KEY_ALIAS" \

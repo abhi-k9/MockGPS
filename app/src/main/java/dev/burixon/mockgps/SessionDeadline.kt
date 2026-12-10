@@ -19,6 +19,7 @@ internal object SessionDeadline {
     private var scheduled: Long? = null
     private var exactAllowed: Boolean? = null
     fun schedule(context: Context, state: PolicySnapshot) {
+        // A single alarm serves both limits. After delivery the controller reconciles whichever is due.
         val target = listOfNotNull(state.temporary?.endsAtElapsed, state.sessionEndsAtElapsed).minOrNull()
         val exact = precise(context)
         if (target == scheduled && exactAllowed == exact) return
@@ -39,6 +40,7 @@ internal object SessionDeadline {
         handler.removeCallbacksAndMessages(null)
         val deadline = target ?: return
         val app = context.applicationContext
+        // The handler covers an awake process. The elapsed-realtime alarm also covers device sleep.
         handler.postDelayed({ delivered(app) }, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0))
         try {
             if (precise(context)) alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, deadline, callback)
