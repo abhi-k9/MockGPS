@@ -1,7 +1,6 @@
 package dev.burixon.mockgps
 
 import android.net.Uri
-import android.text.InputType
 import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -88,15 +87,15 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
         val input = EditText(activity).apply {
             hint = activity.getString(R.string.route_speed)
             contentDescription = hint
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText("5"); selectAll()
+            setDecimalValue(5.0, signed = false)
+            selectAll()
         }
         val dialog = MaterialAlertDialogBuilder(activity).setTitle(R.string.enable_route).setMessage(R.string.route_description)
             .setView(input).setPositiveButton(R.string.enable_route, null).setNegativeButton(android.R.string.cancel, null).create()
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val speed = input.text.toString().toDoubleOrNull()
-                if (speed == null || !speed.isFinite() || speed !in 0.36..360.0) input.error = activity.getString(R.string.invalid_route_speed)
+                val speed = input.decimalValueOrNull()
+                if (speed == null || speed !in 0.36..360.0) input.error = activity.getString(R.string.invalid_route_speed)
                 else update {
                     val route = requireNotNull(RoutePlayback.load(activity))
                     ControlCenter.forceReal(activity)

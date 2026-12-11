@@ -42,6 +42,8 @@ The installed application ID is `dev.abhik.mockgps`. The Kotlin package and gene
 | Map controls, buttons, or status text | [MainActivity.kt](../app/src/main/java/dev/burixon/mockgps/MainActivity.kt) binds the [screen layout](../app/src/main/res/layout/activity_main.xml) to the current state. | The emulator walkthrough above |
 | Commands from automation apps | [MockGpsReceiver.kt](../app/src/main/java/dev/burixon/mockgps/MockGpsReceiver.kt) reads the broadcast. The [automation reference](AUTOMATION.md) defines the wire format. | [CommandAuthTest.kt](../app/src/test/java/dev/burixon/mockgps/core/CommandAuthTest.kt) and the Tasker check below |
 
+Coordinate and route-speed editors share `DecimalInput.kt`. It requests the appropriate numeric keyboard, preserves a pasted value for validation, and converts locale digits and decimal signs before the caller checks the allowed range. `PlaybackControlsInstrumentationTest` covers decimal commas, Arabic digits, ASCII input, and an unchanged coordinate’s precision.
+
 For timers, routes, shortcuts, and widgets, see the [architecture guide](ARCHITECTURE.md).
 
 ## Useful commands

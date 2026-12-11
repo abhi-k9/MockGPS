@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.widget.FrameLayout
 import androidx.core.content.edit
+import dev.burixon.mockgps.engine.Coordinates
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -28,6 +29,9 @@ internal class LocationMap(
     private val preferences = activity.getSharedPreferences("map_camera", android.content.Context.MODE_PRIVATE)
     private var map: MapLibreMap? = null
     private var selectedSource: GeoJsonSource? = null
+    private var selectedLayer: CircleLayer? = null
+    private var selected: Coordinates? = null
+    private var injecting = false
     private var genuineSource: GeoJsonSource? = null
     private var genuine: Pair<Double, Double>? = null
     val view: MapView
@@ -54,8 +58,11 @@ internal class LocationMap(
     fun retry() = loadStyle()
 
     private fun loadStyle() {
+        // Marker data outlives a style. Detach its native objects while a retry is loading.
+        selectedSource = null
+        selectedLayer = null
+        genuineSource = null
         map?.setStyle("https://tiles.openfreemap.org/styles/liberty") { style ->
-            // Sources belong to a MapLibre style. Recreate both markers when retrying a style load.
             selectedSource = GeoJsonSource("selected-location")
             genuineSource = GeoJsonSource("genuine-location")
             style.addSource(genuineSource!!)
@@ -64,24 +71,38 @@ internal class LocationMap(
                 circleRadius(6f), circleColor(Color.rgb(90, 100, 110)),
                 circleStrokeWidth(2f), circleStrokeColor(Color.WHITE),
             ))
-            style.addLayer(CircleLayer("selected-location-marker", "selected-location").withProperties(
-                circleRadius(10f), circleStrokeWidth(3f), circleStrokeColor(Color.WHITE),
-            ))
+            val marker = CircleLayer("selected-location-marker", "selected-location").withProperties(
+                circleRadius(10f), circleStrokeWidth(3f), circleStrokeColor(Color.WHITE), circleColor(selectionColor()),
+            )
+            style.addLayer(marker)
+            selectedLayer = marker
             val restored = restoreCamera()
-            updateSelection()
+            drawSelection()
             genuine?.let { genuineSource?.setGeoJson(Point.fromLngLat(it.second, it.first)) }
             if (!restored) centerSelection()
             ready(true)
         }
     }
 
-    fun updateSelection() {
-        val lat = State.getLat(activity) ?: return
-        val lon = State.getLon(activity) ?: return
-        selectedSource?.setGeoJson(Point.fromLngLat(lon, lat))
-        val color = if (State.isServiceRunning(activity)) R.color.simulation_stop else R.color.primary
-        map?.style?.getLayerAs<CircleLayer>("selected-location-marker")
-            ?.setProperties(circleColor(activity.getColor(color)))
+    /** Change native map properties only when their inputs change. A fresh style draws both from this state. */
+    fun updateSelection(point: Coordinates?, isInjecting: Boolean) {
+        if (selected != point) {
+            selected = point
+            drawSelection()
+        }
+        if (injecting != isInjecting) {
+            injecting = isInjecting
+            selectedLayer?.setProperties(circleColor(selectionColor()))
+        }
+    }
+
+    private fun selectionColor() = activity.getColor(if (injecting) R.color.simulation_stop else R.color.primary)
+
+    private fun drawSelection() {
+        val source = selectedSource ?: return
+        val point = selected
+        if (point == null) source.setGeoJson(FeatureCollection.fromFeatures(emptyArray()))
+        else source.setGeoJson(Point.fromLngLat(point.longitude, point.latitude))
     }
 
     fun showGenuine(lat: Double, lon: Double) {
@@ -96,10 +117,11 @@ internal class LocationMap(
     }
 
     fun centerSelection() {
-        val lat = State.getLat(activity) ?: return
-        val lon = State.getLon(activity) ?: return
+        val point = selected ?: return
         val loaded = map ?: return
-        loaded.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(lat, lon), loaded.cameraPosition.zoom.coerceAtLeast(14.0)))
+        loaded.animateCamera(CameraUpdateFactory.newLatLngZoom(
+            LatLng(point.latitude, point.longitude), loaded.cameraPosition.zoom.coerceAtLeast(14.0),
+        ))
     }
 
     fun saveCamera() {
