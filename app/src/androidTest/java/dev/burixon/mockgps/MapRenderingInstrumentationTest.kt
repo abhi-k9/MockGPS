@@ -3,6 +3,7 @@ package dev.burixon.mockgps
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PointF
+import android.util.Log
 import android.widget.FrameLayout
 import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
@@ -11,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.maplibre.android.RenderingEngine
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
@@ -32,6 +34,12 @@ class MapRenderingInstrumentationTest {
             lateinit var view: MapView
             lateinit var map: MapLibreMap
             scenario.onActivity { activity ->
+                val fallback = EventHistory.report().lines().filter { "MAP_OPENGL_" in it }
+                val engine = RenderingEngine.getCurrentType()
+                Log.i("MapRenderingTest", "MapLibre engine $engine")
+                val usingOpenGL = engine == RenderingEngine.Type.OPENGL
+                assertEquals(if (usingOpenGL) 1 else 0, fallback.size)
+                assertTrue("Native probe missing", fallback.none { "PROBE_UNAVAILABLE" in it })
                 view = activity.findViewById<FrameLayout>(R.id.mapContainer)
                     .children.filterIsInstance<MapView>().single()
                 view.getMapAsync { loaded ->
@@ -54,10 +62,22 @@ class MapRenderingInstrumentationTest {
                 val projected = map.projection.toScreenLocation(wrapped)
                 assertEquals(center.x, projected.x, 2f)
                 assertEquals(center.y, projected.y, 2f)
-                map.snapshot { bitmap ->
-                    image.set(bitmap)
-                    frameReady.countDown()
+                // A snapshot includes the MapView foreground, which covers the first few frames
+                // even after the style callback. Wait for an unobscured frame before sampling.
+                lateinit var listener: MapView.OnDidFinishRenderingFrameWithStatsListener
+                listener = MapView.OnDidFinishRenderingFrameWithStatsListener { fully, _ ->
+                    if (fully && view.foreground == null) {
+                        view.removeOnDidFinishRenderingFrameListener(listener)
+                        map.snapshot { bitmap ->
+                            image.set(bitmap)
+                            frameReady.countDown()
+                        }
+                    } else {
+                        map.triggerRepaint()
+                    }
                 }
+                view.addOnDidFinishRenderingFrameListener(listener)
+                map.triggerRepaint()
             }
             assertTrue("No frame returned", frameReady.await(60, TimeUnit.SECONDS))
             val bitmap = requireNotNull(image.get())
