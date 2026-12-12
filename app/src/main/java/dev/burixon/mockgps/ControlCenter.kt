@@ -144,10 +144,20 @@ object ControlCenter {
             readiness = ReadinessState.UNKNOWN, pendingAtElapsed = null, temporary = null, sessionEndsAtElapsed = null, result = "RECONCILE_REQUIRED"))
     }
     fun setDelay(context: Context, seconds: Long) {
-        ensure(context)
+        val current = ensure(context)
+        if (current.delaySeconds == seconds) return
+        val next = Policy.reduce(current, PolicyEvent.Delay(seconds), now())
         sources = freshSources(context)
-        require(seconds in 0..86400)
-        stopAndReport(context, Policy.reduce(ensure(context), PolicyEvent.Delay(seconds), now()))
+        stopAndReport(context, next)
+    }
+
+    /** Only a new limit invalidates the current session. Reconfirming it must preserve the original deadline. */
+    fun setSessionLimit(context: Context, minutes: Int) {
+        checkThread()
+        require(minutes in 0..1440)
+        if (minutes == AutomationSettings.maxSessionMinutes(context)) return
+        forceReal(context)
+        AutomationSettings.setMaxSessionMinutes(context, minutes)
     }
     fun setIntegrationEnabled(context: Context, enabled: Boolean): Boolean {
         // A no-op must not reset replay protection for an unchanged credential.
@@ -320,6 +330,10 @@ object ControlCenter {
 
     fun chooseLocation(context: Context, latitude: Double, longitude: Double): Boolean {
         if (!State.validLat(latitude) || !State.validLon(longitude)) return false
+        ensure(context)
+        // Picking the route origin still switches playback to a fixed point.
+        if (latitude == State.getLat(context) && longitude == State.getLon(context) &&
+            !RoutePlayback.enabled(context)) return true
         clientsChanged(context)
         if (ensure(context).service == ServiceState.ERROR) return false
         return try {

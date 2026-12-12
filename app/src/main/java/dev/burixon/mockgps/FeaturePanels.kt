@@ -134,9 +134,7 @@ internal class FeaturePanels(private val activity: AppCompatActivity, private va
                 val minutes = input.text.toString().toIntOrNull()
                 if (minutes == null || minutes !in 0..1440) input.error = activity.getString(R.string.invalid_session_limit)
                 else guarded {
-                    // A changed ceiling applies to the next session; invalidate the current one first.
-                    ControlCenter.forceReal(activity)
-                    AutomationSettings.setMaxSessionMinutes(activity, minutes)
+                    ControlCenter.setSessionLimit(activity, minutes)
                     dialog.dismiss()
                 }
             }

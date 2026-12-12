@@ -629,6 +629,34 @@ class ReadinessSafetyInstrumentationTest {
         assertFalse(snapshot().desired)
         assertFalse(main { MockLocationService.hasOwnedProviders(context) })
     }
+    @Test fun unchangedControlsPreservePendingAndActiveSessions() {
+        fun saveExistingValues() = main {
+            ControlCenter.setDelay(context, ControlCenter.snapshot(context).delaySeconds)
+            ControlCenter.setSessionLimit(context, AutomationSettings.maxSessionMinutes(context))
+            assertTrue(ControlCenter.chooseLocation(context, 0.01, 0.01))
+        }
+
+        main { ControlCenter.setDelay(context, 120) }
+        assertTrue(command("request_simulation").accepted)
+        val pending = snapshot()
+        assertNotNull(pending.pendingAtElapsed)
+        saveExistingValues()
+        assertEquals(pending, snapshot())
+
+        main { AutomationSettings.setMaxSessionMinutes(context, 15) }
+        startManualAndAwaitInjection()
+        val active = snapshot()
+        assertNotNull(active.sessionEndsAtElapsed)
+        saveExistingValues()
+        assertEquals(active, snapshot())
+        assertTrue(main { MockLocationService.hasOwnedProviders(context) })
+
+        main { ControlCenter.setSessionLimit(context, 0) }
+        assertEquals(OperatingMode.FORCE_REAL, snapshot().mode)
+        assertNull(snapshot().sessionEndsAtElapsed)
+        assertFalse(main { MockLocationService.hasOwnedProviders(context) })
+    }
+
     @Test fun tappingSelectedAllowPreservesPendingRequestsAndActiveSimulation() {
         fun tapAllow() = scenario!!.onActivity { activity ->
             activity.findViewById<android.view.View>(R.id.autoButton).performClick()
