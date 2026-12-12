@@ -1,0 +1,73 @@
+name: Emulator checks
+
+# Run explicitly for device-sensitive changes. Ordinary PRs never boot an emulator.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  renderers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android 17 and enable KVM
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator 37
+      - name: Boot both renderers while building one pair of debug APKs
+        run: |
+          adb start-server
+          boot() {
+            local name=$1 port=$2 feature=$3
+            "$ANDROID_HOME/cmdline-tools/19.0/bin/avdmanager" create avd \
+              -n "$name" --path "$ANDROID_AVD_HOME/$name.avd" \
+              -k 'system-images;android-37.0;default;x86_64' -d pixel_2 <<< no
+            # Android 17 needs shared graphics memory for Vulkan and task thumbnails.
+            emulator -avd "$name" -port "$port" -accel on -no-window -no-audio \
+              -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 \
+              -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator \
+              -feature "$feature" > "$RUNNER_TEMP/$name.log" 2>&1 &
+          }
+          boot VULKAN 5554 Vulkan
+          boot OPENGL 5556 -Vulkan
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Pmockgps.emulatorAbi=x86_64 \
+            --dependency-verification=strict --max-workers=2 --console=plain
+      - name: Check both devices in parallel
+        shell: bash
+        run: |
+          check_device() {
+            local engine=$1 serial=$2
+            timeout 120 bash -ec 'until adb -s "$1" shell getprop sys.boot_completed | grep -q 1; do sleep 2; done' _ "$serial"
+            adb -s "$serial" shell input keyevent KEYCODE_WAKEUP
+            adb -s "$serial" shell wm dismiss-keyguard
+            MOCKGPS_EXPECT_RENDERER="$engine" scripts/check-emulator.sh "$serial" --prebuilt
+          }
+          check_device VULKAN emulator-5554 > "$RUNNER_TEMP/VULKAN.test" 2>&1 &
+          vk=$!
+          check_device OPENGL emulator-5556 > "$RUNNER_TEMP/OPENGL.test" 2>&1 &
+          gl=$!
+          failed=0
+          for engine in VULKAN OPENGL; do
+            pid=$vk
+            if [[ "$engine" == OPENGL ]]; then pid=$gl; fi
+            if ! wait "$pid"; then
+              failed=1
+              tail -30 "$RUNNER_TEMP/$engine.log"
+            fi
+            echo "::group::$engine"
+            cat "$RUNNER_TEMP/$engine.test"
+            echo "::endgroup::"
+          done
+          exit "$failed"
