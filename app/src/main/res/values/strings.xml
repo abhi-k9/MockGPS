@@ -26,7 +26,7 @@
     <string name="stop_timer">Stop timer · %1$s (limited by session)</string>
     <string name="session_countdown">Session limit · Keep stopped in %1$s</string>
     <string name="timer_minutes_remaining">%1$d min remaining</string>
-    <string name="local_storage_unavailable">Private storage is unavailable. Simulation remains stopped.</string>
+    <string name="local_storage_unavailable">Could not read or save this change. Check device storage and try again.</string>
     <string name="location_presets">Saved locations</string>
     <string name="save_selected_location">Save selected location</string>
     <string name="preset_name">Location name</string>
@@ -36,6 +36,11 @@
     <string name="invalid_name">Enter a name of 1 to 80 characters.</string>
     <string name="save">Save</string>
     <string name="delete">Delete</string>
+    <string name="delete_preset">Delete saved location?</string>
+    <string name="confirm_delete_preset">Remove “%1$s” from this device? Automation will lose access to this saved location.</string>
+    <string name="route_origin">Route starting point</string>
+    <string name="start_route">Start route playback</string>
+    <string name="temporary_stop_active">Temporary stop active</string>
     <string name="integration_clients">Integration credentials</string>
     <string name="default_integration_access">Default integration permissions</string>
     <string name="allow_preset_selection">Allow approved preset selection</string>

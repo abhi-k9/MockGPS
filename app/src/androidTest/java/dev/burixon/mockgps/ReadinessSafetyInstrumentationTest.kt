@@ -629,6 +629,25 @@ class ReadinessSafetyInstrumentationTest {
         assertFalse(snapshot().desired)
         assertFalse(main { MockLocationService.hasOwnedProviders(context) })
     }
+    @Test fun stopRemainsVisibleWithLongSourceDetails() {
+        startManualAndAwaitInjection()
+        scenario!!.onActivity { activity ->
+            val details = activity.findViewById<android.widget.TextView>(R.id.sourceStatus)
+            details.text = List(16) { "Readiness source $it: UNKNOWN" }.joinToString("\n")
+        }
+        instrumentation.waitForIdleSync()
+        scenario!!.onActivity { activity ->
+            val stop = activity.findViewById<android.widget.Button>(R.id.toggleButton)
+            val bounds = android.graphics.Rect()
+            assertTrue(stop.getGlobalVisibleRect(bounds))
+            assertEquals(stop.height, bounds.height())
+            assertEquals(activity.getString(R.string.stop_and_force_real), stop.text.toString())
+            stop.performClick()
+        }
+        assertEquals(OperatingMode.FORCE_REAL, snapshot().mode)
+        assertFalse(main { MockLocationService.hasOwnedProviders(context) })
+    }
+
     @Test fun unchangedControlsPreservePendingAndActiveSessions() {
         fun saveExistingValues() = main {
             ControlCenter.setDelay(context, ControlCenter.snapshot(context).delaySeconds)

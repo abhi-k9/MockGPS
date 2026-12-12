@@ -37,6 +37,8 @@ import androidx.core.view.isVisible
 import androidx.drawerlayout.widget.DrawerLayout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import dev.burixon.mockgps.core.InjectionState
 import dev.burixon.mockgps.core.OperatingMode
 import dev.burixon.mockgps.core.ServiceState
@@ -60,10 +62,9 @@ class MainActivity : AppCompatActivity() {
     private val routeImport = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) routePanel.importRoute(uri)
     }
-    private val featurePanels by lazy { FeaturePanels(this, ::render) }
+    private val featurePanels by lazy { FeaturePanels(this, ::render, locationMap::centerSelection) }
     private val statusHandler = android.os.Handler(Looper.getMainLooper())
     private val statusTick = Runnable { updateStatusDescription() }
-    private var sourceSummary = ""
     private var generation = 0L
     private var resumed = false
     private var observing = false
@@ -126,7 +127,9 @@ class MainActivity : AppCompatActivity() {
         findViewById<View>(R.id.copyCoordinatesButton).setOnClickListener {
             val lat = State.getLat(this) ?: return@setOnClickListener
             val lon = State.getLon(this) ?: return@setOnClickListener
-            copySensitive(getString(R.string.selected_location), String.format(Locale.US, "%.6f, %.6f", lat, lon))
+            // Copy a plain decimal so even tiny coordinates round-trip in the editor.
+            val point = listOf(lat, lon).joinToString(", ") { it.toBigDecimal().toPlainString() }
+            copySensitive(getString(R.string.selected_location), point)
             toast(R.string.coordinates_copied)
         }
         findViewById<View>(R.id.setupButton).setOnClickListener { setupPrerequisites() }
@@ -227,7 +230,7 @@ class MainActivity : AppCompatActivity() {
             else -> getString(R.string.status_stopped)
         }
         // Integration names come from private storage and change on control events only.
-        sourceSummary = ControlCenter.sourceStatus(this)
+        findViewById<TextView>(R.id.sourceStatus).text = ControlCenter.sourceStatus(this)
         updateStatusDescription()
         findViewById<MaterialButton>(R.id.autoButton).isChecked = state.mode != OperatingMode.FORCE_REAL
         findViewById<MaterialButton>(R.id.forceRealButton).isChecked = state.mode == OperatingMode.FORCE_REAL
@@ -258,6 +261,9 @@ class MainActivity : AppCompatActivity() {
             else getString(R.string.session_limit_current, limit)
         val routeEnabled = RoutePlayback.enabled(this)
         findViewById<Button>(R.id.routePlaybackButton).setText(if (routeEnabled) R.string.route_playback_enabled else R.string.route_playback)
+        findViewById<TextView>(R.id.selectionLabel).setText(
+            if (routeEnabled) R.string.route_origin else R.string.selected_location
+        )
         driftSwitch.isEnabled = !routeEnabled
         bindSwitch(driftSwitch, State.isDrifting(this)) { State.setDrifting(this, it) }
         findViewById<Button>(R.id.delayButton).text = resources.getQuantityString(R.plurals.delay_seconds, state.delaySeconds.toInt(), state.delaySeconds)
@@ -265,7 +271,9 @@ class MainActivity : AppCompatActivity() {
         toggle.setText(when {
             running -> R.string.stop_and_force_real
             state.mode == OperatingMode.FORCE_REAL -> R.string.return_auto_before_manual
+            state.temporary != null -> R.string.temporary_stop_active
             state.readiness == ReadinessState.BLOCKED -> R.string.automation_paused
+            routeEnabled -> R.string.start_route
             else -> R.string.manual_start
         })
         toggle.setIconResource(if (running) R.drawable.ic_stop else R.drawable.ic_play)
@@ -297,7 +305,6 @@ class MainActivity : AppCompatActivity() {
         sessionCountdown(s, now)?.let { parts.add(it) }
         s.pendingAtElapsed?.let { parts.add(getString(R.string.delay_remaining, ((it - now).coerceAtLeast(0) + 999) / 1000)) }
         if (!s.desired) parts.add(ControlCenter.recoveryStatus())
-        parts.add(sourceSummary)
         findViewById<TextView>(R.id.statusDescription).text = parts.joinToString("\n")
         statusHandler.removeCallbacks(statusTick)
         val deadline = s.nextSessionDeadline ?: s.pendingAtElapsed
@@ -384,11 +391,12 @@ class MainActivity : AppCompatActivity() {
             val padding = (24 * resources.displayMetrics.density).toInt()
             setPadding(padding, 0, padding, 0)
         }
-        fun field(label: Int, value: Double?) = EditText(this).apply {
-            hint = getString(label)
-            contentDescription = getString(label)
-            setDecimalValue(value, signed = true)
-            fields.addView(this)
+        fun field(label: Int, value: Double?): EditText {
+            val layout = TextInputLayout(this).apply { hint = getString(label) }
+            val input = TextInputEditText(layout.context).apply { setDecimalValue(value, signed = true) }
+            layout.addView(input)
+            fields.addView(layout)
+            return input
         }
         val latitude = field(R.string.latitude, State.getLat(this))
         val longitude = field(R.string.longitude, State.getLon(this))

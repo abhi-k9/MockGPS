@@ -12,7 +12,11 @@ import dev.burixon.mockgps.core.ClientScope
 import dev.burixon.mockgps.engine.Coordinates
 
 /** Secondary local configuration screens; policy and Android effects remain in ControlCenter. */
-internal class FeaturePanels(private val activity: AppCompatActivity, private val changed: () -> Unit) {
+internal class FeaturePanels(
+    private val activity: AppCompatActivity,
+    private val changed: () -> Unit,
+    private val centerSelection: () -> Unit,
+) {
     private fun message(text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
     private fun guarded(action: () -> Unit) {
         try { action(); changed() } catch (_: RuntimeException) { message(activity.getString(R.string.local_storage_unavailable)) }
@@ -50,10 +54,16 @@ internal class FeaturePanels(private val activity: AppCompatActivity, private va
         MaterialAlertDialogBuilder(activity).setTitle(value.name)
             .setItems(options) { _, index -> guarded {
                 when (index) {
-                    0 -> check(ControlCenter.chooseLocation(activity, value.point.latitude, value.point.longitude))
+                    0 -> {
+                        check(ControlCenter.chooseLocation(activity, value.point.latitude, value.point.longitude))
+                        centerSelection()
+                    }
                     1 -> copySensitive("Preset ID", value.id)
                     2 -> LocationPresets.approve(activity, value.id, !value.automationAllowed)
-                    3 -> LocationPresets.remove(activity, value.id)
+                    3 -> MaterialAlertDialogBuilder(activity).setTitle(R.string.delete_preset)
+                        .setMessage(activity.getString(R.string.confirm_delete_preset, value.name))
+                        .setPositiveButton(R.string.delete) { _, _ -> guarded { LocationPresets.remove(activity, value.id) } }
+                        .setNegativeButton(android.R.string.cancel, null).show()
                 }
             } }.show()
     }
