@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.widget.FrameLayout
 import androidx.core.content.edit
 import dev.burixon.mockgps.engine.Coordinates
-import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
@@ -37,7 +36,7 @@ internal class LocationMap(
     val view: MapView
 
     init {
-        MapLibre.getInstance(activity)
+        MapRenderer.initialize(activity)
         view = MapView(activity, MapLibreMapOptions.createFromAttributes(activity).textureMode(true))
         container.clipToOutline = true
         // Keep the hint and retry button above the map.

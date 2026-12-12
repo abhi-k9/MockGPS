@@ -60,7 +60,7 @@ mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 # Acceptance belongs to the operator running this explicit provisioning command.
 for ((answer=0; answer<40; answer++)); do printf 'y\n'; done > "$bootstrap_tmp/license-answers"
 "$tools_dir/bin/sdkmanager" --sdk_root="$sdk_root" --licenses < "$bootstrap_tmp/license-answers"
-packages=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools')
+packages=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' 'ndk;28.2.13676358')
 if [[ "$with_emulator" == --with-emulator ]]; then
   packages+=('emulator' "$image")
 fi

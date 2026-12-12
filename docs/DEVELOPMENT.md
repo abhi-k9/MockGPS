@@ -11,7 +11,7 @@ cd MockGPS
 
 Install a JDK 21 that includes `javac`. The Gradle wrapper downloads the pinned Gradle distribution on first use. Choose one setup path.
 
-- **Android Studio (all platforms).** Open the cloned directory. Set the Gradle JDK to JDK 21. In **SDK Manager**, install Android SDK Platform 37.0, Android SDK Build-Tools 36.0.0, and Android SDK Platform-Tools. Use **Show Package Details** to select specific versions. Sync the project, select the `app` run configuration, and choose the `debug` build variant.
+- **Android Studio (all platforms).** Open the cloned directory. Set the Gradle JDK to JDK 21. In **SDK Manager**, install Android SDK Platform 37.0, Android SDK Build-Tools 36.0.0, Android SDK Platform-Tools and NDK (Side by side) 28.2.13676358. Use **Show Package Details** to select specific versions. Sync the project, select the `app` run configuration, and choose the `debug` build variant.
 - **Linux x86_64 command line.** Set the paths below for your machine. The bootstrap uses Bash, curl, unzip, and sha256sum. It accepts the Android SDK licenses during installation, so review Google’s terms first.
 
 ```sh

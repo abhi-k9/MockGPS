@@ -7,6 +7,10 @@ android {
     namespace = "dev.burixon.mockgps"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
+    ndkVersion = "28.2.13676358"
+    externalNativeBuild {
+        ndkBuild { path = file("src/main/jni/Android.mk") }
+    }
 
     buildFeatures {
         buildConfig = true
