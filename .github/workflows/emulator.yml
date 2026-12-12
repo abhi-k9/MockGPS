@@ -22,28 +22,39 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android 17 and enable KVM
-        run: |
-          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator 37
+      - name: Install Android 17
+        run: scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator 37
       - name: Boot both renderers while building one pair of debug APKs
         run: |
           adb start-server
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Pmockgps.emulatorAbi=x86_64 \
+            --dependency-verification=strict --max-workers=2 --console=plain &
+          build=$!
           boot() {
             local name=$1 port=$2 feature=$3
             "$ANDROID_HOME/cmdline-tools/19.0/bin/avdmanager" create avd \
               -n "$name" --path "$ANDROID_AVD_HOME/$name.avd" \
               -k 'system-images;android-37.0;default;x86_64' -d pixel_2 <<< no
+            # Apply the ACL immediately before each launch. Wait for adb registration
+            # so a failed KVM startup is reported before waiting for the build.
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
             # Android 17 needs shared graphics memory for Vulkan and task thumbnails.
             emulator -avd "$name" -port "$port" -accel on -no-window -no-audio \
               -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 \
               -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator \
               -feature "$feature" > "$RUNNER_TEMP/$name.log" 2>&1 &
+            local pid=$! deadline=$((SECONDS + 90))
+            until adb -s "emulator-$port" get-state 2>/dev/null | grep -q '^device$'; do
+              if ! kill -0 "$pid" 2>/dev/null || ((SECONDS >= deadline)); then
+                tail -60 "$RUNNER_TEMP/$name.log" >&2
+                return 1
+              fi
+              sleep 2
+            done
           }
           boot VULKAN 5554 Vulkan
           boot OPENGL 5556 -Vulkan
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Pmockgps.emulatorAbi=x86_64 \
-            --dependency-verification=strict --max-workers=2 --console=plain
+          wait "$build"
       - name: Check both devices in parallel
         shell: bash
         run: |
