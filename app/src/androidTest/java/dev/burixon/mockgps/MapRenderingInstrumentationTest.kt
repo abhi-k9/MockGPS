@@ -8,6 +8,7 @@ import android.widget.FrameLayout
 import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,6 +38,9 @@ class MapRenderingInstrumentationTest {
                 val fallback = EventHistory.report().lines().filter { "MAP_OPENGL_" in it }
                 val engine = RenderingEngine.getCurrentType()
                 Log.i("MapRenderingTest", "MapLibre engine $engine")
+                InstrumentationRegistry.getArguments().getString("expectedRenderer")?.let { expected ->
+                    assertEquals("Unexpected map renderer", expected, engine.name)
+                }
                 val usingOpenGL = engine == RenderingEngine.Type.OPENGL
                 assertEquals(if (usingOpenGL) 1 else 0, fallback.size)
                 assertTrue("Native probe missing", fallback.none { "PROBE_UNAVAILABLE" in it })
