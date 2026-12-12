@@ -51,4 +51,6 @@ The worker returns the tokens that Android installed. The main looper saves them
 
 The main screen passes the selected point and injection state to `LocationMap`. Changing the point updates the GeoJSON source. Starting or stopping injection changes the marker color. A style reload reattaches the layers and redraws the current selection even if the point stayed the same.
 
-MapLibre renders HTTPS OpenFreeMap data. Genuine location samples remain in memory and are used while the map is visible. Selected coordinates, presets, route points and map camera settings remain app-private and are excluded from backup and device transfer.
+MapLibre renders HTTPS OpenFreeMap data. Use the `android-sdk-opengl` artifact so the map works on devices without a compatible Vulkan GPU. The default Vulkan renderer can fail on its own thread before a style callback reaches the activity. When updating MapLibre, run the [map rendering test](DEVELOPMENT.md#check-android-17-compatibility) with software graphics.
+
+Genuine location samples remain in memory and are used while the map is visible. Selected coordinates, presets, route points and map camera settings remain app-private and are excluded from backup and device transfer.
