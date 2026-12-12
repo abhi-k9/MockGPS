@@ -77,6 +77,7 @@ JVM results are in `app/build/test-results/testDebugUnitTest/`; lint reports are
 Use a disposable emulator with MockGPS selected as the mock location app. Exercise the following cases after changing settings or countdown code.
 
 - Start simulation and save the existing request delay, maximum duration and fixed coordinates. The current session should continue. Changing the maximum duration should select **Keep stopped**.
+- On Android 10 (API 29), start a manual session, apply a temporary stop and let it expire with the map open. The map must survive provider removal and simulation should resume. The `temporaryStopRestoresManualSessionButUsesNewPauseEvidence` test also checks that a new pause blocks resumption.
 - Set a one-minute session limit, then start a five-minute temporary simulation. The session limit should count down on the main screen and in the notification. The timer screen shows both deadlines. Confirm that the session ends at the limit and the timer disappears.
 - Choose a saved location, open the coordinate editor and check that both labels remain visible with values entered. Increase the font size and verify that you can still reach **Stop simulation** without scrolling past the source list.
 - Import a GPX file, enable playback, then choose the same starting point as a fixed location. The main action should return to **Start simulation** after you tap **Allow simulation**.

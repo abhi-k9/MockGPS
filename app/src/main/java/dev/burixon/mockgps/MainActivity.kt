@@ -9,7 +9,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.location.Location
-import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
@@ -28,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
+import androidx.core.location.LocationListenerCompat
 import androidx.core.net.toUri
 import androidx.core.view.GravityCompat
 import androidx.core.view.ViewCompat
@@ -70,7 +70,9 @@ class MainActivity : AppCompatActivity() {
     private var observing = false
     private val locationManager by lazy { getSystemService(LocationManager::class.java) }
     private val controlListener: () -> Unit = { runOnUiThread { if (resumed) render() } }
-    private val locationListener = LocationListener { location ->
+    // On Android 10 the framework still requires provider callbacks when a test provider
+    // is removed. AndroidX supplies them even though we only consume location fixes.
+    private val locationListener = LocationListenerCompat { location ->
         if (observing && resumed && !ControlCenter.snapshot(this).desired && isGenuine(location)) {
             // Genuine location is deliberately held in memory, never in preferences.
             ControlCenter.observeGenuineFix(this, location.elapsedRealtimeNanos)
