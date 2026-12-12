@@ -19,6 +19,12 @@ for arg in "$@"; do
     *) usage ;;
   esac
 done
+renderer_args=()
+case "${MOCKGPS_EXPECT_RENDERER:-}" in
+  VULKAN|OPENGL) renderer_args=(-e expectedRenderer "$MOCKGPS_EXPECT_RENDERER") ;;
+  '') ;;
+  *) echo 'Expected renderer must be VULKAN or OPENGL.' >&2; exit 2 ;;
+esac
 for tool in adb timeout; do
   command -v "$tool" >/dev/null || { echo "Missing command: $tool" >&2; exit 2; }
 done
@@ -75,12 +81,6 @@ run_group() {
 
 pkg=dev.burixon.mockgps
 provider_tests=$pkg.ReadinessSafetyInstrumentationTest
-renderer_args=()
-case "${MOCKGPS_EXPECT_RENDERER:-}" in
-  VULKAN|OPENGL) renderer_args=(-e expectedRenderer "$MOCKGPS_EXPECT_RENDERER") ;;
-  '') ;;
-  *) echo 'Expected renderer must be VULKAN or OPENGL.' >&2; exit 2 ;;
-esac
 run_group map "$pkg.MapRenderingInstrumentationTest" "${renderer_args[@]}"
 run_group controls "$pkg.PlaybackControlsInstrumentationTest"
 run_group providers \
