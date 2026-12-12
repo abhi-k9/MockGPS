@@ -47,7 +47,7 @@ The quiet profile uses toast changes and one compact ongoing status notification
 
 ## Saved locations, timers and routes
 
-Open **Saved locations** to save the selected point. Choose a saved name and tap **Use location** to center the map on it. Copying coordinates preserves their full precision even when the screen rounds them to six decimal places. Automation can select only presets approved individually by you, using a credential with preset-selection permission. Separate integration credentials have independent permissions, counters and revocation. See the [API reference](docs/AUTOMATION.md#integration-credentials).
+Open **Saved locations** to save up to 50 named points. Choose a saved name and tap **Use location** to center the map on it. Copying coordinates preserves their full precision even when the screen rounds them to six decimal places. Automation can select only presets approved individually by you, using a credential with preset-selection permission. Separate integration credentials have independent permissions, counters and revocation. See the [API reference](docs/AUTOMATION.md#integration-credentials).
 
 Set **Maximum simulation duration** to switch to **Keep stopped** when a session reaches its limit. The countdown starts with the first confirmed fix. Reconfirming the same duration, request delay or fixed point keeps your current session and pending requests intact. The app distinguishes provider cleanup from observing a fresh non-mock fix in this app; it cannot verify other apps’ cached locations.
 

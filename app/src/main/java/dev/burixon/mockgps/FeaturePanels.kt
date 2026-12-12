@@ -42,7 +42,11 @@ internal class FeaturePanels(
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = name.text.toString().trim()
                 if (value.isBlank() || value.length > 80) name.error = activity.getString(R.string.invalid_name)
-                else guarded { LocationPresets.save(activity, value, Coordinates(latitude, longitude), approval.isChecked); dialog.dismiss() }
+                else guarded {
+                    val saved = LocationPresets.save(activity, value, Coordinates(latitude, longitude), approval.isChecked)
+                    if (saved == null) message(activity.getString(R.string.preset_limit, LocationPresets.CAPACITY))
+                    else dialog.dismiss()
+                }
             }
         }
         dialog.show()
@@ -102,6 +106,11 @@ internal class FeaturePanels(
                 val selected = scopes.filterIndexed { index, _ -> checks[index].isChecked }.toSet()
                 if (label.isBlank() || label.length > 80 || selected.isEmpty()) name.error = activity.getString(R.string.invalid_name_and_scope)
                 else guarded {
+                    // Check at submission, before stopping a session for a credential we cannot add.
+                    if (IntegrationClients.all(activity).size >= IntegrationClients.CAPACITY) {
+                        message(activity.getString(R.string.client_limit, IntegrationClients.CAPACITY))
+                        return@guarded
+                    }
                     // Stop under the old set of clients first, then rebuild readiness with the new client included.
                     ControlCenter.clientsChanged(activity)
                     val value = IntegrationClients.add(activity, label, selected)

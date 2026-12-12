@@ -39,7 +39,7 @@ The **default intent integration** retains its existing credential and counter f
 | Force real / keep stopped | `stop` |
 | Select approved presets | `select_preset` |
 
-Use one serialized dispatcher per credential. Every configured credential with readiness permission is an independent source and must report Ready; credentials without readiness permission do not participate in agreement. The default integration and App shortcuts participate only when enabled. Creating or revoking a credential stops injection, cancels timers/pending requests and clears all source readiness, while other credentials and their counters remain valid. Changing unattended consent also clears readiness. Send fresh observations afterward.
+You can create up to 16 integration credentials in addition to the default credential. Use one serialized dispatcher per credential. Every configured credential with readiness permission is an independent source and must report Ready; credentials without readiness permission do not participate in agreement. The default integration and App shortcuts participate only when enabled. Creating or revoking a credential stops injection, cancels timers/pending requests and clears all source readiness, while other credentials and their counters remain valid. Changing unattended consent also clears readiness. Send fresh observations afterward.
 
 Turning off the default intent integration revokes that credential; separately created credentials remain configured until revoked individually. A token is a capability, not proof of a caller’s package identity. Permissions cannot enable unattended approval, clear Keep stopped, create presets or change their approval.
 

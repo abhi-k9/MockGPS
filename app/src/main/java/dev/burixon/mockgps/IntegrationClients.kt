@@ -14,12 +14,14 @@ internal data class IntegrationClient(val id: String, val name: String, val toke
 
 /** Independent capabilities and replay counters. A failed commit closes access until process restart. */
 internal object IntegrationClients {
+    const val CAPACITY = 16
+
     private var storageFailed = false
     private fun prefs(context: Context) = context.getSharedPreferences("integration_clients", Context.MODE_PRIVATE)
     fun all(context: Context): List<IntegrationClient> = readStoredJson {
         check(!storageFailed)
         val array = JSONArray(prefs(context).getString("values", "[]"))
-        require(array.length() <= 16)
+        require(array.length() <= CAPACITY)
         (0 until array.length()).map { index ->
             val value = array.getJSONObject(index)
             val scopes = value.getJSONArray("scopes")
@@ -37,7 +39,7 @@ internal object IntegrationClients {
     fun add(context: Context, name: String, scopes: Set<ClientScope>): IntegrationClient {
         require(name.isNotBlank() && name.length <= 80 && scopes.isNotEmpty())
         val existing = all(context)
-        require(existing.size < 16)
+        require(existing.size < CAPACITY)
         val token = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
         val client = IntegrationClient(UUID.randomUUID().toString(), name.trim(), token, scopes)
         write(context, existing + client)
