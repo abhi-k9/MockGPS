@@ -91,13 +91,21 @@ The map test renders a solid color with the native MapLibre renderer and checks 
 
 Inspect the renderer with `adb -s emulator-5554 logcat -d -s MapRenderingTest:I MockGPS:W`. Expect Vulkan on a compatible device. OpenGL fallback produces a warning and the same reason in diagnostics. A device may list Vulkan in `pm list features` while `adb shell cmd gpu vkjson` reports an empty devices array.
 
+On the Android 17 base image with emulator 37.3.10, enable direct graphics memory and shared slots. Without them the emulator can abort in `vulkan.ranchu` during allocation or in `TaskSnapshotPersister` after an activity closes. Run the suite once with each renderer. Stop the emulator between runs and replace `-feature Vulkan` with `-feature -Vulkan` for the fallback check.
+
+```sh
+"$ANDROID_HOME/emulator/emulator" -avd check37 -no-snapshot -gpu swiftshader \
+  -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator -feature Vulkan
+```
+
 If a Linux host lacks KVM and Android 17 times out during boot, the following software-only configuration slows the guest clock. Replace `check37` with your disposable AVD name. Keep the QEMU options last. Boot and installation can take several minutes. Use an accelerated host for timing or performance checks.
 
 ```sh
 ANDROID_I_WANT_MY_TCG=yes "$ANDROID_HOME/emulator/emulator" -avd check37 \
   -accel off -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader \
+  -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator -feature -Vulkan \
   -cores 2 -memory 3072 -skin 540x960 -camera-back none -camera-front none \
-  -qemu -icount shift=0,sleep=on
+  -qemu -icount shift=1,sleep=on
 ```
 
 ## Verify the session controls
