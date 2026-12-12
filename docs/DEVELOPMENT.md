@@ -24,6 +24,8 @@ scripts/setup-android-sdk.sh "$ANDROID_HOME"
 
 A successful debug build writes `app/build/outputs/apk/debug/app-debug.apk`. On Windows use `gradlew.bat` for the Gradle commands in this guide.
 
+Run the SDK bootstrap when setting up a machine or changing tool versions. It checks installed packages locally and downloads only missing components. Use SDK Manager to request updates to already installed packages.
+
 ## Run it on an emulator
 
 1. In Android Studio’s **Device Manager**, create and start an Android 17 (API 37) virtual device. On Linux x86_64, `scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator 37` installs the emulator and the Android 17 base image. Omitting the number after `--with-emulator` keeps the Android 16 Google APIs image for regression checks.
@@ -61,14 +63,18 @@ scripts/check-android.sh
 # Tasker dispatcher checks (Node.js, also run in CI)
 node scripts/test-tasker-dispatch.cjs
 
-# Broader local build, including release and instrumentation APKs
+# Superset of check-android.sh, including release and instrumentation APKs
 scripts/android-build.sh
 
 # Optional device tests, using a running disposable emulator
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Do not use an emulator as a substitute for testing OEM automation on a physical phone. Device tests are optional and are not part of CI. Provider instrumentation tests explicitly require a disposable emulator and refuse physical phones; OEM shortcut/tile/notification behavior needs separate manual checks on the target device.
+Run one of the two build scripts per change. Both include JVM tests and lint. A normal PR runs the Android checks without starting a device. For Android 17 device coverage, choose **Actions → Emulator checks → Run workflow** on GitHub. This starts Vulkan and OpenGL emulators with KVM while Gradle builds one x86_64 APK pair. Both devices run the full focused suite in parallel. Each map test verifies that the intended renderer actually loaded.
+
+On PR updates and merge commits, `scripts/android-ci-inputs.sh` compares the current tracked files against a successful same-repository PR check. Only Markdown in the project root and `docs/` is excluded. A match skips SDK provisioning and Gradle. Tasker checks still run. Missing metadata, changes to build inputs, manual Android runs and reruns all trigger full validation. Tagged releases always build and test independently. The workflow reads job metadata and never reuses PR build artifacts.
+
+Provider tests require a disposable emulator and refuse physical phones. Check OEM shortcuts, tiles and notifications separately on the target phone.
 
 JVM results are in `app/build/test-results/testDebugUnitTest/` and lint reports are in `app/build/reports/`. A compiled instrumentation APK does not mean device tests ran. Preserve existing tests for policy, authentication, and provider cleanup when changing those boundaries. Timer coverage includes restoration with live readiness updates, stale actions, manual approval, interrupted recovery and duplicate active requests. `RoutePlanTest` covers interpolation, changing course, repeated waypoints, the date line and GPX extension handling. `PlaybackControlsInstrumentationTest` covers timer input across activity recreation and recovery from damaged route data.
 
@@ -83,7 +89,15 @@ Check acceleration before booting. On Linux, KVM provides CPU acceleration. Swif
 adb devices
 # Replace the serial with the disposable emulator listed above.
 scripts/check-emulator.sh emulator-5554
+
+# After scripts/android-build.sh, install its APKs without calling Gradle again.
+scripts/check-emulator.sh emulator-5554 --prebuilt
+
+# After an install, repeat only one group without building or transferring APKs.
+scripts/check-emulator.sh emulator-5554 --installed map
 ```
+
+Choose one invocation. By default the script builds a debug APK for the emulator's CPU architecture and installs both APKs. Add `map`, `controls` or `providers` to select a group. Omit `--prebuilt` and `--installed` after changing the app or tests. These flags trust the existing files or installed packages. A normal debug or release build still packages all four architectures.
 
 The Bash script requires `adb` and GNU `timeout`. It builds and installs the debug APKs, then runs three groups independently so a native crash cannot hide the other results. A timeout, crash or empty test run fails the check. The defaults are 180 seconds per install and 300 seconds per group. Set `MOCKGPS_INSTALL_TIMEOUT` and `MOCKGPS_TEST_TIMEOUT` in seconds for a slower host.
 
