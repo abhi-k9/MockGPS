@@ -1,5 +1,6 @@
 package dev.burixon.mockgps
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
@@ -20,11 +21,15 @@ internal object MapRenderer {
         val advertised = context.packageManager.hasSystemFeature(
             PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, MIN_VULKAN,
         )
-        val engine = select(advertised, ::probeVulkan) { reason ->
-            Log.w("MockGPS", "Falling back to OpenGL for the map ($reason)")
-            EventHistory.record(reason)
-        }
+        val engine = select(advertised, ::probeVulkan, ::reportFallback)
         MapLibre.getInstance(context, null, WellKnownTileServer.MapLibre, engine)
+    }
+
+    // Timber is a transitive MapLibre dependency. MockGPS has no Timber tree in release builds.
+    @SuppressLint("LogNotTimber")
+    private fun reportFallback(reason: String) {
+        Log.w("MockGPS", "Falling back to OpenGL for the map ($reason)")
+        EventHistory.record(reason)
     }
 
     internal fun select(advertised: Boolean, probe: () -> Boolean, fallback: (String) -> Unit): Type {

@@ -7,8 +7,15 @@
 JNIEXPORT jboolean JNICALL
 Java_dev_burixon_mockgps_MapRenderer_hasVulkanDevice(JNIEnv *env, jobject self) {
     const char *extensions[] = {VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_ANDROID_SURFACE_EXTENSION_NAME};
+    const VkApplicationInfo app = {
+        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        .pApplicationName = "MockGPS",
+        .pEngineName = "maplibre-native",
+        .apiVersion = VK_API_VERSION_1_0,
+    };
     const VkInstanceCreateInfo info = {
         .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
+        .pApplicationInfo = &app,
         .enabledExtensionCount = 2,
         .ppEnabledExtensionNames = extensions,
     };
