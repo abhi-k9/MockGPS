@@ -85,9 +85,20 @@ adb devices
 scripts/check-emulator.sh emulator-5554
 ```
 
-The Bash script requires `adb` and GNU `timeout`. It builds and installs the debug APKs, then runs three groups independently so a native crash cannot hide the other results. A timeout, crash or empty test run fails the check. The default limit is 300 seconds per group. Set `MOCKGPS_TEST_TIMEOUT` in seconds for a slower host.
+The Bash script requires `adb` and GNU `timeout`. It builds and installs the debug APKs, then runs three groups independently so a native crash cannot hide the other results. A timeout, crash or empty test run fails the check. The defaults are 180 seconds per install and 300 seconds per group. Set `MOCKGPS_INSTALL_TIMEOUT` and `MOCKGPS_TEST_TIMEOUT` in seconds for a slower host.
 
 The map test renders a solid color with the native MapLibre renderer and checks coordinate projection across the date line. It uses a local style so a tile outage cannot decide the result. Check online tiles separately. The other tests cover widget layout, localized editors, route recovery, authenticated broadcasts and cleanup of both mock providers.
+
+Inspect the renderer with `adb -s emulator-5554 logcat -d -s MapRenderingTest:I MockGPS:W`. Expect Vulkan on a compatible device. OpenGL fallback produces a warning and the same reason in diagnostics. A device may list Vulkan in `pm list features` while `adb shell cmd gpu vkjson` reports an empty devices array.
+
+If a Linux host lacks KVM and Android 17 times out during boot, the following software-only configuration slows the guest clock. Replace `check37` with your disposable AVD name. Keep the QEMU options last. Boot and installation can take several minutes. Use an accelerated host for timing or performance checks.
+
+```sh
+ANDROID_I_WANT_MY_TCG=yes "$ANDROID_HOME/emulator/emulator" -avd check37 \
+  -accel off -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader \
+  -cores 2 -memory 3072 -skin 540x960 -camera-back none -camera-front none \
+  -qemu -icount shift=0,sleep=on
+```
 
 ## Verify the session controls
 

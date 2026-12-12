@@ -27,8 +27,9 @@ echo "Testing $serial on Android $(property ro.build.version.release) (API $(pro
 
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest \
   --dependency-verification=strict --max-workers=2 --console=plain
-timeout 180 "${device[@]}" install -r -t app/build/outputs/apk/debug/app-debug.apk
-timeout 180 "${device[@]}" install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+install_timeout=${MOCKGPS_INSTALL_TIMEOUT:-180}
+timeout "$install_timeout" "${device[@]}" install -r -t app/build/outputs/apk/debug/app-debug.apk
+timeout "$install_timeout" "${device[@]}" install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 
 # A native renderer crash ends an instrumentation process. Start each group separately
 # so a failure still leaves results for the other groups. adb can return 0 after a crash.

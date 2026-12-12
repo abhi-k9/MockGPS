@@ -60,12 +60,14 @@ mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 # Acceptance belongs to the operator running this explicit provisioning command.
 for ((answer=0; answer<40; answer++)); do printf 'y\n'; done > "$bootstrap_tmp/license-answers"
 "$tools_dir/bin/sdkmanager" --sdk_root="$sdk_root" --licenses < "$bootstrap_tmp/license-answers"
-packages=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' 'ndk;28.2.13676358')
+ndk_version=28.2.13676358
+packages=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' "ndk;$ndk_version")
 if [[ "$with_emulator" == --with-emulator ]]; then
   packages+=('emulator' "$image")
 fi
 "$tools_dir/bin/sdkmanager" --sdk_root="$sdk_root" --channel=0 --install "${packages[@]}" < "$bootstrap_tmp/license-answers"
 [[ -f "$sdk_root/platforms/android-37.0/android.jar" && -x "$sdk_root/build-tools/36.0.0/apksigner" && -x "$sdk_root/platform-tools/adb" ]]
+[[ -x "$sdk_root/ndk/$ndk_version/ndk-build" ]]
 
 # The same bootstrap works locally and in Actions; expose paths to later steps.
 if [[ -n "${GITHUB_ENV:-}" && -n "${GITHUB_PATH:-}" ]]; then
@@ -75,7 +77,7 @@ if [[ -n "${GITHUB_ENV:-}" && -n "${GITHUB_PATH:-}" ]]; then
 fi
 printf 'Provisioned SDK at %s with command-line tools %s\n' "$sdk_root" "$tools_version"
 "$tools_dir/bin/sdkmanager" --version
-for package_file in "$sdk_root/platforms/android-37.0/source.properties" "$sdk_root/build-tools/36.0.0/source.properties" "$sdk_root/platform-tools/source.properties" "$sdk_root/emulator/source.properties" "$sdk_root/${image//;/\/}/source.properties"; do
+for package_file in "$sdk_root/platforms/android-37.0/source.properties" "$sdk_root/build-tools/36.0.0/source.properties" "$sdk_root/ndk/$ndk_version/source.properties" "$sdk_root/platform-tools/source.properties" "$sdk_root/emulator/source.properties" "$sdk_root/${image//;/\/}/source.properties"; do
   [[ -f "$package_file" ]] || continue
   sed -n '/^Pkg.Desc=/p; /^Pkg.Revision=/p' "$package_file"
 done
