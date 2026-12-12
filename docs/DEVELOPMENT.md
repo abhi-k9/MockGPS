@@ -72,6 +72,15 @@ Do not use an emulator as a substitute for testing OEM automation on a physical 
 
 JVM results are in `app/build/test-results/testDebugUnitTest/`; lint reports are in `app/build/reports/`. A compiled instrumentation APK does not mean device tests ran. Preserve existing tests for policy, authentication, and provider cleanup when changing those boundaries. Timer coverage includes restoration with live readiness updates, stale actions, manual approval, interrupted recovery and duplicate active requests. `RoutePlanTest` covers interpolation, changing course, repeated waypoints, the date line and GPX extension handling. `PlaybackControlsInstrumentationTest` covers timer input across activity recreation and recovery from damaged route data. The app compiles against API 37 and targets API 36. Before raising the target to API 37, run the map, widget, automation and provider checks on an Android 17 device or emulator.
 
+## Verify the session controls
+
+Use a disposable emulator with MockGPS selected as the mock location app. Exercise the following cases after changing settings or countdown code.
+
+- Start simulation and save the existing request delay, maximum duration and fixed coordinates. The current session should continue. Changing the maximum duration should select **Keep stopped**.
+- Set a one-minute session limit, then start a five-minute temporary simulation. The session limit should count down on the main screen and in the notification. The timer screen shows both deadlines. Confirm that the session ends at the limit and the timer disappears.
+- Choose a saved location, open the coordinate editor and check that both labels remain visible with values entered. Increase the font size and verify that you can still reach **Stop simulation** without scrolling past the source list.
+- Import a GPX file, enable playback, then choose the same starting point as a fixed location. The main action should return to **Start simulation** after you tap **Allow simulation**.
+
 ## Dependencies
 
 Versions live in `gradle/libs.versions.toml`; checksums live in `gradle/verification-metadata.xml`. Normal builds use strict dependency verification. For an intentional dependency update, obtain artifacts from the configured Google/Maven Central repositories, inspect Gradle's verification report, independently verify new checksums, and review the metadata diff before committing it. Do not turn verification off or accept an unknown checksum merely to make a build pass.
