@@ -1,0 +1,62 @@
+name: Verify Android map rendering
+on:
+  push:
+    branches: [verify/mockgps-rendering]
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 11
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [29, 36, 37]
+    env:
+      TEST_API: ${{ matrix.api }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install the SDK and configure a disposable AVD
+        run: |
+          scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator "$TEST_API"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          export ANDROID_USER_HOME="$ANDROID_HOME/.android-user" ANDROID_AVD_HOME="$ANDROID_HOME/.android-avd"
+          image=android-29
+          flavor=default
+          if [[ "$TEST_API" == 36 ]]; then image=android-36; flavor=google_apis; fi
+          if [[ "$TEST_API" == 37 ]]; then image=android-37.0; fi
+          "$ANDROID_HOME/cmdline-tools/19.0/bin/avdmanager" create avd -n mockgps --path "$ANDROID_AVD_HOME/mockgps.avd" -k "system-images;$image;$flavor;x86_64" -d pixel_2 <<< no
+      - name: Boot with KVM and SwiftShader and compile debug APKs
+        run: |
+          set -euo pipefail
+          adb start-server
+          gpu=(-gpu swiftshader)
+          if [[ "$TEST_API" == 36 ]]; then gpu=(-gpu lavapipe -feature Vulkan); fi
+          emulator -avd mockgps -port 5554 -accel on -no-window -no-audio -no-boot-anim -no-snapshot "${gpu[@]}" -cores 2 -memory 3072 > "$RUNNER_TEMP/emu.log" 2>&1 &
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2 --dependency-verification=strict --console=plain
+          timeout 90 bash -c 'until timeout 12 adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$TEST_API"
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+      - name: Verify native rendering, controls, automation and providers
+        run: |
+          adb shell pm list features | grep -i vulkan || true
+          timeout 20 adb shell cmd gpu vkjson | grep -E 'deviceName|devices" :' | head -6 || true
+          scripts/check-emulator.sh emulator-5554
+          adb shell dumpsys package dev.abhik.mockgps | grep 'targetSdk=37'
+      - name: Check renderer choice
+        if: always()
+        run: |
+          timeout 12 adb logcat -d -s MapRenderingTest:I MockGPS:W | tail -12
+      - name: Inspect emulator errors
+        if: failure()
+        run: |
+          tail -30 "$RUNNER_TEMP/emu.log" || true
+          timeout 15 adb logcat -d -s AndroidRuntime:E TestRunner:E Watchdog:E | tail -60
+          timeout 15 adb logcat -d -b crash | tail -35
