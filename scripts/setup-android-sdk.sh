@@ -5,11 +5,18 @@ set -euo pipefail
 sdk_root=${1:-${ANDROID_HOME:-}}
 with_emulator=${2:-}
 test_api=${3:-36}
-if [[ "$test_api" != 36 ]]; then echo "Supported emulator API: 36" >&2; exit 2; fi
-if [[ -z "$sdk_root" || "$sdk_root" != /* || ( -n "$with_emulator" && "$with_emulator" != --with-emulator ) ]]; then
-  echo 'Usage: scripts/setup-android-sdk.sh /absolute/sdk/path [--with-emulator] [36]' >&2
+if [[ -z "$sdk_root" || "$sdk_root" != /* || ( $# -ge 2 && "$with_emulator" != --with-emulator ) || $# -gt 3 ]]; then
+  echo 'Usage: scripts/setup-android-sdk.sh /absolute/sdk/path [--with-emulator [29|36|37]]' >&2
   exit 2
 fi
+# Keep the existing Android 16 image for callers that omit the API. Android 17
+# uses a minor-version SDK path, and its base image needs no Google services.
+case "$test_api" in
+  29) image='system-images;android-29;default;x86_64' ;;
+  36) image='system-images;android-36;google_apis;x86_64' ;;
+  37|37.0) image='system-images;android-37.0;default;x86_64' ;;
+  *) echo 'Supported emulator APIs are 29, 36 and 37.' >&2; exit 2 ;;
+esac
 if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
   echo 'This pinned SDK bootstrap supports Linux x86_64; install equivalent official tools on other hosts.' >&2
   exit 2
@@ -53,9 +60,9 @@ mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 # Acceptance belongs to the operator running this explicit provisioning command.
 for ((answer=0; answer<40; answer++)); do printf 'y\n'; done > "$bootstrap_tmp/license-answers"
 "$tools_dir/bin/sdkmanager" --sdk_root="$sdk_root" --licenses < "$bootstrap_tmp/license-answers"
-packages=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools')
+packages=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' 'ndk;28.2.13676358')
 if [[ "$with_emulator" == --with-emulator ]]; then
-  packages+=('emulator' "system-images;android-${test_api};google_apis;x86_64")
+  packages+=('emulator' "$image")
 fi
 "$tools_dir/bin/sdkmanager" --sdk_root="$sdk_root" --channel=0 --install "${packages[@]}" < "$bootstrap_tmp/license-answers"
 [[ -f "$sdk_root/platforms/android-37.0/android.jar" && -x "$sdk_root/build-tools/36.0.0/apksigner" && -x "$sdk_root/platform-tools/adb" ]]
@@ -68,7 +75,7 @@ if [[ -n "${GITHUB_ENV:-}" && -n "${GITHUB_PATH:-}" ]]; then
 fi
 printf 'Provisioned SDK at %s with command-line tools %s\n' "$sdk_root" "$tools_version"
 "$tools_dir/bin/sdkmanager" --version
-for package_file in "$sdk_root/platforms/android-37.0/source.properties" "$sdk_root/build-tools/36.0.0/source.properties" "$sdk_root/platform-tools/source.properties" "$sdk_root/emulator/source.properties" "$sdk_root/system-images/android-$test_api/google_apis/x86_64/source.properties"; do
+for package_file in "$sdk_root/platforms/android-37.0/source.properties" "$sdk_root/build-tools/36.0.0/source.properties" "$sdk_root/platform-tools/source.properties" "$sdk_root/emulator/source.properties" "$sdk_root/${image//;/\/}/source.properties"; do
   [[ -f "$package_file" ]] || continue
   sed -n '/^Pkg.Desc=/p; /^Pkg.Revision=/p' "$package_file"
 done

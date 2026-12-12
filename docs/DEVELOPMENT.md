@@ -11,7 +11,7 @@ cd MockGPS
 
 Install a JDK 21 that includes `javac`. The Gradle wrapper downloads the pinned Gradle distribution on first use. Choose one setup path.
 
-- **Android Studio (all platforms).** Open the cloned directory. Set the Gradle JDK to JDK 21. In **SDK Manager**, install Android SDK Platform 37.0, Android SDK Build-Tools 36.0.0, and Android SDK Platform-Tools. Use **Show Package Details** to select specific versions. Sync the project, select the `app` run configuration, and choose the `debug` build variant.
+- **Android Studio (all platforms).** Open the cloned directory. Set the Gradle JDK to JDK 21. In **SDK Manager**, install Android SDK Platform 37.0, Android SDK Build-Tools 36.0.0, Android SDK Platform-Tools and NDK (Side by side) 28.2.13676358. Use **Show Package Details** to select specific versions. Sync the project, select the `app` run configuration, and choose the `debug` build variant.
 - **Linux x86_64 command line.** Set the paths below for your machine. The bootstrap uses Bash, curl, unzip, and sha256sum. It accepts the Android SDK licenses during installation, so review Google’s terms first.
 
 ```sh
@@ -26,7 +26,7 @@ A successful debug build writes `app/build/outputs/apk/debug/app-debug.apk`. On 
 
 ## Run it on an emulator
 
-1. In Android Studio’s **Device Manager**, create and start an Android 16 (API 36) virtual device. For a Linux command-line setup, passing `--with-emulator` after the SDK path in the bootstrap also installs the emulator and the API 36 Google APIs x86_64 image.
+1. In Android Studio’s **Device Manager**, create and start an Android 17 (API 37) virtual device. On Linux x86_64, `scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator 37` installs the emulator and the Android 17 base image. Omitting the number after `--with-emulator` keeps the Android 16 Google APIs image for regression checks.
 2. Select the emulator and click **Run**. From a terminal with one emulator connected, use `./gradlew :app:installDebug`, then open **MockGPS** from the app launcher.
 3. Grant precise location access and select **MockGPS** under **Developer options → Select mock location app** on the emulator.
 4. Tap a point on the map or enter coordinates. Tap **Allow simulation**, then **Start simulation**. The status changes to **Simulating location** after both providers accept the first fix. Tap **Stop simulation** and check that **Keep stopped** is selected.
@@ -70,7 +70,24 @@ scripts/android-build.sh
 
 Do not use an emulator as a substitute for testing OEM automation on a physical phone. Device tests are optional and are not part of CI. Provider instrumentation tests explicitly require a disposable emulator and refuse physical phones; OEM shortcut/tile/notification behavior needs separate manual checks on the target device.
 
-JVM results are in `app/build/test-results/testDebugUnitTest/`; lint reports are in `app/build/reports/`. A compiled instrumentation APK does not mean device tests ran. Preserve existing tests for policy, authentication, and provider cleanup when changing those boundaries. Timer coverage includes restoration with live readiness updates, stale actions, manual approval, interrupted recovery and duplicate active requests. `RoutePlanTest` covers interpolation, changing course, repeated waypoints, the date line and GPX extension handling. `PlaybackControlsInstrumentationTest` covers timer input across activity recreation and recovery from damaged route data. The app compiles against API 37 and targets API 36. Before raising the target to API 37, run the map, widget, automation and provider checks on an Android 17 device or emulator.
+JVM results are in `app/build/test-results/testDebugUnitTest/` and lint reports are in `app/build/reports/`. A compiled instrumentation APK does not mean device tests ran. Preserve existing tests for policy, authentication, and provider cleanup when changing those boundaries. Timer coverage includes restoration with live readiness updates, stale actions, manual approval, interrupted recovery and duplicate active requests. `RoutePlanTest` covers interpolation, changing course, repeated waypoints, the date line and GPX extension handling. `PlaybackControlsInstrumentationTest` covers timer input across activity recreation and recovery from damaged route data.
+
+## Check Android 17 compatibility
+
+MockGPS compiles against and targets API 37. Android 10 (API 29) remains the minimum. To check both ends of that range on Linux, use `--with-emulator 37` and `--with-emulator 29` in the SDK setup script. Both use Android base images. Use an unlocked, disposable emulator because the provider tests change mock location access and app settings.
+
+Check acceleration before booting. On Linux, KVM provides CPU acceleration. SwiftShader handles graphics separately and works without a physical GPU.
+
+```sh
+"$ANDROID_HOME/emulator/emulator" -accel-check
+adb devices
+# Replace the serial with the disposable emulator listed above.
+scripts/check-emulator.sh emulator-5554
+```
+
+The Bash script requires `adb` and GNU `timeout`. It builds and installs the debug APKs, then runs three groups independently so a native crash cannot hide the other results. A timeout, crash or empty test run fails the check. The default limit is 300 seconds per group. Set `MOCKGPS_TEST_TIMEOUT` in seconds for a slower host.
+
+The map test renders a solid color with the native MapLibre renderer and checks coordinate projection across the date line. It uses a local style so a tile outage cannot decide the result. Check online tiles separately. The other tests cover widget layout, localized editors, route recovery, authenticated broadcasts and cleanup of both mock providers.
 
 ## Verify the session controls
 
