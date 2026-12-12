@@ -70,7 +70,7 @@ scripts/android-build.sh
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Run one of the two build scripts per change. Both include JVM tests and lint. A normal PR runs the Android checks without starting a device. For Android 17 device coverage, choose **Actions → Emulator checks → Run workflow** on GitHub. This starts Vulkan and OpenGL emulators with KVM while Gradle builds one x86_64 APK pair. Both devices run the full focused suite in parallel. Each map test verifies that the intended renderer actually loaded.
+Run one of the two build scripts per change. Both include JVM tests and lint. A normal PR runs the Android checks without starting a device. For Android 17 device coverage, choose **Actions → Emulator checks → Run workflow** on GitHub. Gradle builds one x86_64 APK pair while the Vulkan device boots. The workflow runs the full focused suite on each KVM device in turn so the two software renderers never compete for CPU. Each map test verifies that the intended renderer actually loaded.
 
 On PR updates and merge commits, `scripts/android-ci-inputs.sh` compares the current tracked files against a successful same-repository PR check. Only Markdown in the project root and `docs/` is excluded. A match skips SDK provisioning and Gradle. Tasker checks still run. Missing metadata, changes to build inputs, manual Android runs and reruns all trigger full validation. Tagged releases always build and test independently. The workflow reads job metadata and never reuses PR build artifacts.
 
