@@ -6,15 +6,16 @@ sdk_root=${1:-${ANDROID_HOME:-}}
 with_emulator=${2:-}
 test_api=${3:-36}
 if [[ -z "$sdk_root" || "$sdk_root" != /* || ( $# -ge 2 && "$with_emulator" != --with-emulator ) || $# -gt 3 ]]; then
-  echo 'Usage: scripts/setup-android-sdk.sh /absolute/sdk/path [--with-emulator [36|37]]' >&2
+  echo 'Usage: scripts/setup-android-sdk.sh /absolute/sdk/path [--with-emulator [29|36|37]]' >&2
   exit 2
 fi
 # Keep the existing Android 16 image for callers that omit the API. Android 17
 # uses a minor-version SDK path, and its base image needs no Google services.
 case "$test_api" in
+  29) image='system-images;android-29;default;x86_64' ;;
   36) image='system-images;android-36;google_apis;x86_64' ;;
   37|37.0) image='system-images;android-37.0;default;x86_64' ;;
-  *) echo 'Supported emulator APIs are 36 and 37.' >&2; exit 2 ;;
+  *) echo 'Supported emulator APIs are 29, 36 and 37.' >&2; exit 2 ;;
 esac
 if [[ $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
   echo 'This pinned SDK bootstrap supports Linux x86_64; install equivalent official tools on other hosts.' >&2

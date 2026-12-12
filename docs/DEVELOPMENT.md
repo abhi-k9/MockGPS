@@ -74,16 +74,18 @@ JVM results are in `app/build/test-results/testDebugUnitTest/` and lint reports 
 
 ## Check Android 17 compatibility
 
-MockGPS compiles against and targets API 37. Android 10 (API 29) remains the minimum. For a focused check, connect only an unlocked, disposable Android 17 emulator. The provider tests change mock location access and app settings.
+MockGPS compiles against and targets API 37. Android 10 (API 29) remains the minimum. To check both ends of that range on Linux, use `--with-emulator 37` and `--with-emulator 29` in the SDK setup script. Both use Android base images. Use an unlocked, disposable emulator because the provider tests change mock location access and app settings.
+
+Check acceleration before booting. On Linux, KVM provides CPU acceleration. SwiftShader handles graphics separately and works without a physical GPU.
 
 ```sh
-adb shell getprop ro.build.version.sdk  # Expect 37
-pkg=dev.burixon.mockgps
-tests="$pkg.MapRenderingInstrumentationTest,$pkg.PlaybackControlsInstrumentationTest"
-tests="$tests,$pkg.ReadinessSafetyInstrumentationTest#authenticatedBlockedBroadcastStopsRealManualServiceAndRejectsLateCallbacks"
-tests="$tests,$pkg.ReadinessSafetyInstrumentationTest#temporaryStopRestoresManualSessionButUsesNewPauseEvidence"
-./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$tests"
+"$ANDROID_HOME/emulator/emulator" -accel-check
+adb devices
+# Replace the serial with the disposable emulator listed above.
+scripts/check-emulator.sh emulator-5554
 ```
+
+The Bash script requires `adb` and GNU `timeout`. It builds and installs the debug APKs, then runs three groups independently so a native crash cannot hide the other results. A timeout, crash or empty test run fails the check. The default limit is 300 seconds per group. Set `MOCKGPS_TEST_TIMEOUT` in seconds for a slower host.
 
 The map test renders a solid color with the native MapLibre renderer and checks coordinate projection across the date line. It uses a local style so a tile outage cannot decide the result. Check online tiles separately. The other tests cover widget layout, localized editors, route recovery, authenticated broadcasts and cleanup of both mock providers.
 
