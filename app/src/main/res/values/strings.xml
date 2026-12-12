@@ -20,6 +20,11 @@
     <string name="timer_precision_hint">Android may delay expiry while asleep. Allow alarms and reminders in settings for precise timing.</string>
     <string name="timer_tile">MockGPS timer</string>
     <string name="set_temporary_override">Set temporary override</string>
+    <string name="session_limit_first">The session limit will cancel this timer and select Keep stopped.</string>
+    <string name="session_minutes_remaining">Session limit in %1$d min</string>
+    <string name="simulation_timer">Simulation timer · %1$s (limited by session)</string>
+    <string name="stop_timer">Stop timer · %1$s (limited by session)</string>
+    <string name="session_countdown">Session limit · Keep stopped in %1$s</string>
     <string name="timer_minutes_remaining">%1$d min remaining</string>
     <string name="local_storage_unavailable">Private storage is unavailable. Simulation remains stopped.</string>
     <string name="location_presets">Saved locations</string>

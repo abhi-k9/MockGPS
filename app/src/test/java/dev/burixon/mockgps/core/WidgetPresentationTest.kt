@@ -32,6 +32,25 @@ class WidgetPresentationTest {
         assertEquals(WidgetDeadline.SESSION, model.deadlineKind)
         assertEquals(WidgetDeadline.OVERRIDE, WidgetPresentation.from(override).deadlineKind)
     }
+    @Test fun sessionLimitWinsTiesAcrossAlarmAndDisplay() {
+        val stopped = OverridePolicy.start(active(), OverrideKind.STOP, 60_000, 0)
+        val tied = stopped.copy(sessionEndsAtElapsed = 60_000)
+        assertEquals(60_000L, tied.nextSessionDeadline)
+        assertTrue(tied.sessionLimitFirst)
+        assertEquals(WidgetDeadline.SESSION, WidgetPresentation.from(tied).deadlineKind)
+        assertEquals(SessionExpiry.CEILING, SessionExpiry.at(tied, 60_000))
+
+        val earlierTimer = tied.copy(sessionEndsAtElapsed = 90_000)
+        assertFalse(earlierTimer.sessionLimitFirst)
+        assertEquals(60_000L, earlierTimer.nextSessionDeadline)
+        assertEquals(WidgetDeadline.OVERRIDE, WidgetPresentation.from(earlierTimer).deadlineKind)
+
+        val onlyLimit = active().copy(sessionEndsAtElapsed = 30_000)
+        assertTrue(onlyLimit.sessionLimitFirst)
+        assertEquals(30_000L, onlyLimit.nextSessionDeadline)
+        assertNull(active().nextSessionDeadline)
+    }
+
     @Test fun temporaryStopAndPlainStoppedAreDifferentReports() {
         val stopped = OverridePolicy.start(active(), OverrideKind.STOP, 60_000, 0)
         assertEquals(WidgetStatus.TEMPORARY_STOP, WidgetPresentation.from(stopped).status)

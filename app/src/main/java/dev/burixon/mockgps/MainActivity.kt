@@ -16,7 +16,6 @@ import android.os.Bundle
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.text.format.DateUtils
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -295,16 +294,13 @@ class MainActivity : AppCompatActivity() {
         val s = ControlCenter.snapshot(this)
         val parts = mutableListOf(if (ControlCenter.shortcutReviewPending(this)) getString(R.string.review_request_description) else s.displayStatus())
         val now = SystemClock.elapsedRealtime()
-        s.temporary?.let {
-            val seconds = ((it.endsAtElapsed - now).coerceAtLeast(0) + 999) / 1000
-            parts.add(getString(if (it.kind == dev.burixon.mockgps.core.OverrideKind.SIMULATE) R.string.timed_simulation_status else R.string.timed_stop_status, DateUtils.formatElapsedTime(seconds)))
-        }
+        sessionCountdown(s, now)?.let { parts.add(it) }
         s.pendingAtElapsed?.let { parts.add(getString(R.string.delay_remaining, ((it - now).coerceAtLeast(0) + 999) / 1000)) }
         if (!s.desired) parts.add(ControlCenter.recoveryStatus())
         parts.add(sourceSummary)
         findViewById<TextView>(R.id.statusDescription).text = parts.joinToString("\n")
         statusHandler.removeCallbacks(statusTick)
-        val deadline = s.temporary?.endsAtElapsed ?: s.pendingAtElapsed
+        val deadline = s.nextSessionDeadline ?: s.pendingAtElapsed
         if (resumed && deadline != null && deadline > now) {
             statusHandler.postDelayed(statusTick, (deadline - now - 1) % 1000 + 1)
         }

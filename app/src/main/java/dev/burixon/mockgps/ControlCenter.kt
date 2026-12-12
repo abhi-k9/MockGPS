@@ -559,8 +559,14 @@ object ControlCenter {
 
     fun finishOverride(context: Context, id: Long) {
         val s = ensure(context)
-        val next = OverridePolicy.finish(s, id, now())
-        if (next == s) return
+        if (s.temporary?.id != id) return
+        val elapsed = now()
+        // The user can tap End after sleep but before Android delivers the session alarm.
+        if (SessionExpiry.at(s, elapsed) == SessionExpiry.CEILING) {
+            stopAtSessionLimit(context)
+            return
+        }
+        val next = OverridePolicy.finish(s, id, elapsed)
         EventHistory.record("OVERRIDE_ENDED")
         if (!stopAndReport(context, next)) { MockLocationService.releaseTemporary(); return }
         val committed = ensure(context)
@@ -584,10 +590,15 @@ object ControlCenter {
     fun expireSessions(context: Context) {
         val s = ensure(context)
         when (SessionExpiry.at(s, now())) {
-            SessionExpiry.CEILING -> { forceReal(context); EventHistory.record("SESSION_LIMIT_REACHED") }
+            SessionExpiry.CEILING -> stopAtSessionLimit(context)
             SessionExpiry.OVERRIDE -> s.temporary?.let { finishOverride(context, it.id) }
             SessionExpiry.NONE -> Unit
         }
+    }
+
+    private fun stopAtSessionLimit(context: Context) {
+        forceReal(context)
+        EventHistory.record("SESSION_LIMIT_REACHED")
     }
 
     fun observeGenuineFix(context: Context, elapsedNanos: Long) {

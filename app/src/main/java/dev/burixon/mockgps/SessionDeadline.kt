@@ -20,36 +20,45 @@ internal object SessionDeadline {
     private var exactAllowed: Boolean? = null
     fun schedule(context: Context, state: PolicySnapshot) {
         // A single alarm serves both limits. After delivery the controller reconciles whichever is due.
-        val target = listOfNotNull(state.temporary?.endsAtElapsed, state.sessionEndsAtElapsed).minOrNull()
-        val exact = precise(context)
+        val target = state.nextSessionDeadline
+        val exact = target != null && precise(context)
         if (target == scheduled && exactAllowed == exact) return
-        scheduled = target
-        exactAllowed = exact
-        runCatching { update(context, target) }.onFailure { EventHistory.record("TIMER_ALARM_UNAVAILABLE") }
+        // Keep the awake-process fallback even if Android rejects the alarm. Cache only successful
+        // registrations so a later policy update or resume can retry a failed alarm.
+        handler.removeCallbacksAndMessages(null)
+        if (target != null) {
+            val app = context.applicationContext
+            handler.postDelayed({ delivered(app) }, (target - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+        }
+        try {
+            updateAlarm(context, target, exact)
+            scheduled = target
+            exactAllowed = exact
+        } catch (_: RuntimeException) {
+            exactAllowed = null
+            EventHistory.record("TIMER_ALARM_UNAVAILABLE")
+        }
     }
     fun delivered(context: Context) {
         scheduled = null
         ControlCenter.expireSessions(context)
         schedule(context, ControlCenter.snapshot(context))
     }
-    private fun update(context: Context, target: Long?) {
+    private fun updateAlarm(context: Context, target: Long?, exact: Boolean) {
         val alarm = context.getSystemService(AlarmManager::class.java)
         val callback = PendingIntent.getBroadcast(context, 2010, Intent(context, SessionDeadlineReceiver::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         alarm.cancel(callback)
-        handler.removeCallbacksAndMessages(null)
-        val deadline = target ?: return
-        val app = context.applicationContext
-        // The handler covers an awake process. The elapsed-realtime alarm also covers device sleep.
-        handler.postDelayed({ delivered(app) }, (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-        try {
-            if (precise(context)) alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, deadline, callback)
-            else alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, deadline, callback)
-        } catch (_: SecurityException) {
-            alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, deadline, callback)
-        } catch (_: RuntimeException) {
-            EventHistory.record("TIMER_ALARM_UNAVAILABLE")
+        if (target == null) return
+        if (exact) {
+            try {
+                alarm.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, target, callback)
+                return
+            } catch (_: SecurityException) {
+                // Exact alarm access can be revoked between the permission check and registration.
+            }
         }
+        alarm.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, target, callback)
     }
 }
 

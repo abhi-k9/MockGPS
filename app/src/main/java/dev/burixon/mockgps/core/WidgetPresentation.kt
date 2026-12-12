@@ -19,10 +19,17 @@ data class WidgetPresentation(val status: WidgetStatus, val deadline: Long?, val
                 s.pendingAtElapsed != null -> WidgetStatus.WAITING
                 else -> WidgetStatus.STOPPED
             }
-            val deadline = listOfNotNull(s.temporary?.endsAtElapsed?.let { it to WidgetDeadline.OVERRIDE },
-                s.sessionEndsAtElapsed?.let { it to WidgetDeadline.SESSION },
-                s.pendingAtElapsed?.let { it to WidgetDeadline.REQUEST }).minByOrNull { it.first }
-            return WidgetPresentation(status, deadline?.first, deadline?.second)
+            val deadline = s.nextSessionDeadline
+            val request = s.pendingAtElapsed
+            if (request != null && (deadline == null || request < deadline)) {
+                return WidgetPresentation(status, request, WidgetDeadline.REQUEST)
+            }
+            val kind = when {
+                deadline == null -> null
+                s.sessionLimitFirst -> WidgetDeadline.SESSION
+                else -> WidgetDeadline.OVERRIDE
+            }
+            return WidgetPresentation(status, deadline, kind)
         }
     }
 }

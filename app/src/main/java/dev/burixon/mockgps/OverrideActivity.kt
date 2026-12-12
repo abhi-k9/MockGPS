@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.text.format.DateUtils
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -103,13 +102,9 @@ class OverrideActivity : AppCompatActivity() {
         val timer = s.temporary
         val now = SystemClock.elapsedRealtime()
         handler.removeCallbacks(tick)
-        status.text = if (timer == null) s.displayStatus() else {
-            val remaining = (timer.endsAtElapsed - now).coerceAtLeast(0)
-            if (remaining > 0) handler.postDelayed(tick, (remaining - 1) % 1000 + 1)
-            val seconds = (remaining + 999) / 1000
-            getString(if (timer.kind == OverrideKind.SIMULATE) R.string.timed_simulation_status else R.string.timed_stop_status,
-                DateUtils.formatElapsedTime(seconds))
-        }
+        val deadline = s.nextSessionDeadline
+        if (deadline != null && deadline > now) handler.postDelayed(tick, (deadline - now - 1) % 1000 + 1)
+        status.text = sessionCountdown(s, now) ?: s.displayStatus()
         if (!precise) status.append("\n${getString(R.string.timer_precision_hint)}")
         allow.isVisible = s.mode == OperatingMode.FORCE_REAL
         simulate.isEnabled = s.mode != OperatingMode.FORCE_REAL
