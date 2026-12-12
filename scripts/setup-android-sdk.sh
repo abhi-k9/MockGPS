@@ -25,7 +25,6 @@ if [[ -z "${JAVA_HOME:-}" || ! -x "$JAVA_HOME/bin/javac" || $("$JAVA_HOME/bin/ja
   echo 'Set JAVA_HOME to a Java 21 JDK before provisioning the SDK.' >&2
   exit 2
 fi
-for executable in curl unzip sha256sum; do command -v "$executable" >/dev/null; done
 
 # Google's repository2-1.xml lists this as cmdline-tools;19.0, SHA-1
 # 5fdcc763663eefb86a5b8879697aa6088b041e70. The SHA-256 below was independently
@@ -39,13 +38,14 @@ mkdir -p "$sdk_root/cmdline-tools"
 bootstrap_tmp=$(mktemp -d)
 trap 'rm -rf -- "$bootstrap_tmp"' EXIT
 if [[ ! -e "$tools_dir" ]]; then
+  for executable in curl unzip sha256sum; do command -v "$executable" >/dev/null; done
   curl --fail --show-error --silent --location --retry 3 \
     "https://dl.google.com/android/repository/$tools_archive" -o "$bootstrap_tmp/tools.zip"
   printf '%s  %s\n' "$tools_sha256" "$bootstrap_tmp/tools.zip" | sha256sum --check --status
   unzip -q "$bootstrap_tmp/tools.zip" -d "$bootstrap_tmp/unpacked"
   mv "$bootstrap_tmp/unpacked/cmdline-tools" "$tools_dir"
 fi
-if [[ ! -x "$tools_dir/bin/sdkmanager" ]] || ! rg_fallback=$(sed -n 's/^Pkg.Revision=//p' "$tools_dir/source.properties") || [[ "$rg_fallback" != "$tools_version" ]]; then
+if [[ ! -x "$tools_dir/bin/sdkmanager" ]] || ! installed_version=$(sed -n 's/^Pkg.Revision=//p' "$tools_dir/source.properties") || [[ "$installed_version" != "$tools_version" ]]; then
   echo "Unexpected tools installation at $tools_dir; refusing to overwrite it." >&2
   exit 2
 fi
@@ -56,18 +56,39 @@ export ANDROID_AVD_HOME="$sdk_root/.android-avd"
 export PATH="$tools_dir/bin:$sdk_root/platform-tools:$sdk_root/emulator:$JAVA_HOME/bin:$PATH"
 mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 
-# A bounded input file accepts the SDK licenses without a yes/SIGPIPE pipeline.
-# Acceptance belongs to the operator running this explicit provisioning command.
-for ((answer=0; answer<40; answer++)); do printf 'y\n'; done > "$bootstrap_tmp/license-answers"
-"$tools_dir/bin/sdkmanager" --sdk_root="$sdk_root" --licenses < "$bootstrap_tmp/license-answers"
 ndk_version=28.2.13676358
 packages=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools' "ndk;$ndk_version")
 if [[ "$with_emulator" == --with-emulator ]]; then
   packages+=('emulator' "$image")
 fi
-"$tools_dir/bin/sdkmanager" --sdk_root="$sdk_root" --channel=0 --install "${packages[@]}" < "$bootstrap_tmp/license-answers"
-[[ -f "$sdk_root/platforms/android-37.0/android.jar" && -x "$sdk_root/build-tools/36.0.0/apksigner" && -x "$sdk_root/platform-tools/adb" ]]
-[[ -x "$sdk_root/ndk/$ndk_version/ndk-build" ]]
+# sdkmanager refreshes remote indexes even for a no-op install. Only request missing
+# components, and check their actual files again before exporting the SDK to CI.
+installed() {
+  local dir="$sdk_root/${1//;/\/}"
+  [[ -f "$dir/source.properties" ]] || return 1
+  case "$1" in
+    platforms\;*) [[ -s "$dir/android.jar" ]] ;;
+    build-tools\;*) [[ -x "$dir/aapt2" && -x "$dir/zipalign" && -x "$dir/apksigner" ]] ;;
+    platform-tools) [[ -x "$dir/adb" ]] ;;
+    ndk\;*) [[ -x "$dir/ndk-build" && -x "$dir/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]] ;;
+    emulator) [[ -x "$dir/emulator" ]] ;;
+    system-images\;*) [[ -s "$dir/system.img" && -s "$dir/ramdisk.img" ]] ;;
+    *) return 1 ;;
+  esac
+}
+missing=()
+for package in "${packages[@]}"; do
+  installed "$package" || missing+=("$package")
+done
+if ((${#missing[@]})); then
+  # Accept licenses for the requested packages during installation. A bounded input
+  # avoids a yes/SIGPIPE pipeline and a separate scan of every available license.
+  for ((answer=0; answer<40; answer++)); do printf 'y\n'; done > "$bootstrap_tmp/license-answers"
+  "$tools_dir/bin/sdkmanager" --sdk_root="$sdk_root" --channel=0 --install "${missing[@]}" < "$bootstrap_tmp/license-answers"
+  for package in "${missing[@]}"; do
+    installed "$package" || { echo "Incomplete Android SDK package: $package" >&2; exit 1; }
+  done
+fi
 
 # The same bootstrap works locally and in Actions; expose paths to later steps.
 if [[ -n "${GITHUB_ENV:-}" && -n "${GITHUB_PATH:-}" ]]; then
@@ -76,8 +97,6 @@ if [[ -n "${GITHUB_ENV:-}" && -n "${GITHUB_PATH:-}" ]]; then
   printf '%s\n' "$tools_dir/bin" "$sdk_root/platform-tools" "$sdk_root/emulator" >> "$GITHUB_PATH"
 fi
 printf 'Provisioned SDK at %s with command-line tools %s\n' "$sdk_root" "$tools_version"
-"$tools_dir/bin/sdkmanager" --version
-for package_file in "$sdk_root/platforms/android-37.0/source.properties" "$sdk_root/build-tools/36.0.0/source.properties" "$sdk_root/ndk/$ndk_version/source.properties" "$sdk_root/platform-tools/source.properties" "$sdk_root/emulator/source.properties" "$sdk_root/${image//;/\/}/source.properties"; do
-  [[ -f "$package_file" ]] || continue
-  sed -n '/^Pkg.Desc=/p; /^Pkg.Revision=/p' "$package_file"
+for package in "${packages[@]}"; do
+  sed -n '/^Pkg.Desc=/p; /^Pkg.Revision=/p' "$sdk_root/${package//;/\/}/source.properties"
 done
