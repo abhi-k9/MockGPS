@@ -260,7 +260,14 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.sessionLimitButton).text = if (limit == 0) getString(R.string.session_limit_unlimited)
             else getString(R.string.session_limit_current, limit)
         val routeEnabled = RoutePlayback.enabled(this)
-        findViewById<Button>(R.id.routePlaybackButton).setText(if (routeEnabled) R.string.route_playback_enabled else R.string.route_playback)
+        findViewById<Button>(R.id.routePlaybackButton).apply {
+            isEnabled = !routePanel.importing
+            setText(when {
+                routePanel.importing -> R.string.importing_route
+                routeEnabled -> R.string.route_playback_enabled
+                else -> R.string.route_playback
+            })
+        }
         findViewById<TextView>(R.id.selectionLabel).setText(
             if (routeEnabled) R.string.route_origin else R.string.selected_location
         )

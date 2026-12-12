@@ -649,6 +649,22 @@ class ReadinessSafetyInstrumentationTest {
         assertFalse(snapshot().desired)
         assertFalse(main { MockLocationService.hasOwnedProviders(context) })
     }
+    @Test fun selectingTheRouteOriginAsAFixedPointDisablesPlayback() {
+        val gpx = "<gpx><rte><rtept lat='1' lon='2'/><rtept lat='1' lon='3'/></rte></gpx>"
+        val imported = RoutePlayback.Import(gpx.byteInputStream())
+        main {
+            imported.save(context)
+            ControlCenter.enableRoute(context, 5.0)
+            assertEquals(OperatingMode.FORCE_REAL, ControlCenter.snapshot(context).mode)
+            assertTrue(RoutePlayback.enabled(context))
+            assertEquals(5.0, requireNotNull(RoutePlayback.load(context)).speedMetersPerSecond, 0.0)
+            assertEquals(1.0, State.getLat(context))
+            assertEquals(2.0, State.getLon(context))
+            assertTrue(ControlCenter.chooseLocation(context, 1.0, 2.0))
+            assertFalse(RoutePlayback.enabled(context))
+        }
+    }
+
     @Test fun stopRemainsVisibleWithLongSourceDetails() {
         startManualAndAwaitInjection()
         scenario!!.onActivity { activity ->

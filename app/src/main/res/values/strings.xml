@@ -76,7 +76,7 @@
     <string name="delete_route">Delete saved route</string>
     <string name="importing_route">Reading route…</string>
     <string name="route_imported">Route imported. Enable playback, return to Auto and start a session when ready.</string>
-    <string name="invalid_route">Could not read this route. Use UTF-8 GPX with one track segment or route, 2 to 2000 points, under 1 MiB, without DTDs or entities.</string>
+    <string name="invalid_route">Could not read this route. Use UTF-8 GPX with one track segment or route, 2 to 2000 points, up to 1 MiB, without DTDs or entities.</string>
     <string name="route_speed">Speed in km/h</string>
     <string name="invalid_route_speed">Enter 0.36 to 360 km/h.</string>
     <string name="route_description">Play the imported route at a constant speed in km/h, with altitude and heading. Drift is disabled during playback. Each new session starts at the beginning. Completion selects Keep stopped. Enabling playback stops the current session; it does not start simulation.</string>

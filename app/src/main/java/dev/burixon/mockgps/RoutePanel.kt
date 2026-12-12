@@ -5,23 +5,22 @@ import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import dev.burixon.mockgps.core.GpxRoute
-import java.nio.ByteBuffer
-import java.nio.charset.CodingErrorAction
 import java.util.concurrent.Executors
 
 /** Owns the activity’s GPX import worker. [close] discards outstanding results when the screen is destroyed. */
 internal class RoutePanel(private val activity: AppCompatActivity, private val changed: () -> Unit) {
     private val worker = Executors.newSingleThreadExecutor()
     private var closed = false
-    private var importing = false
+    var importing = false
+        private set
     fun show(import: () -> Unit) {
+        if (closed || importing) return
         val route = try {
             RoutePlayback.load(activity)
         } catch (_: RuntimeException) {
             MaterialAlertDialogBuilder(activity).setTitle(R.string.route_playback)
                 .setMessage(R.string.saved_route_unreadable)
-                .setPositiveButton(R.string.import_gpx) { _, _ -> if (!importing) import() }
+                .setPositiveButton(R.string.import_gpx) { _, _ -> import() }
                 .setNeutralButton(R.string.delete_route) { _, _ -> deleteRoute() }
                 .setNegativeButton(android.R.string.cancel, null).show()
             return
@@ -32,9 +31,10 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
         MaterialAlertDialogBuilder(activity).setTitle(R.string.route_playback)
             .setItems(options.toTypedArray()) { _, index ->
                 when (index) {
-                    0 -> if (!importing) import()
+                    0 -> import()
                     1 -> if (RoutePlayback.enabled(activity)) update {
-                        ControlCenter.forceReal(activity); RoutePlayback.configure(activity, false)
+                        ControlCenter.forceReal(activity)
+                        RoutePlayback.disable(activity)
                     } else configure()
                     2 -> deleteRoute()
                 }
@@ -52,34 +52,25 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
     fun importRoute(uri: Uri) {
         if (closed || importing) return
         importing = true
-        Toast.makeText(activity, R.string.importing_route, Toast.LENGTH_SHORT).show()
+        changed()
         worker.execute {
             val result = runCatching {
-                val bytes = requireNotNull(activity.contentResolver.openInputStream(uri)).use { stream ->
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(8192)
-                    // Document providers can stream unknown lengths. Enforce the byte limit as chunks arrive.
-                    while (true) {
-                        check(!Thread.currentThread().isInterrupted)
-                        val count = stream.read(buffer)
-                        if (count < 0) break
-                        require(output.size() + count <= GpxRoute.MAX_BYTES)
-                        output.write(buffer, 0, count)
-                    }
-                    output.toByteArray()
-                }
-                val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
-                GpxRoute.parse(text)
+                requireNotNull(activity.contentResolver.openInputStream(uri)).use { RoutePlayback.Import(it) }
             }
             activity.runOnUiThread {
                 importing = false
                 if (closed || activity.isDestroyed || activity.isFinishing) return@runOnUiThread
-                result.fold(onSuccess = { points -> update {
+                val imported = result.getOrNull()
+                if (imported == null) {
+                    changed()
+                    Toast.makeText(activity, R.string.invalid_route, Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                update {
                     ControlCenter.forceReal(activity)
-                    RoutePlayback.save(activity, points)
+                    imported.save(activity)
                     Toast.makeText(activity, R.string.route_imported, Toast.LENGTH_LONG).show()
-                } }, onFailure = { Toast.makeText(activity, R.string.invalid_route, Toast.LENGTH_LONG).show() })
+                }
             }
         }
     }
@@ -97,11 +88,8 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
                 val speed = input.decimalValueOrNull()
                 if (speed == null || speed !in 0.36..360.0) input.error = activity.getString(R.string.invalid_route_speed)
                 else update {
-                    val route = requireNotNull(RoutePlayback.load(activity))
-                    ControlCenter.forceReal(activity)
-                    check(ControlCenter.chooseLocation(activity, route.points.first().point.latitude, route.points.first().point.longitude))
                     // The editor accepts km/h. RoutePlan measures distances in metres and speed in m/s.
-                    RoutePlayback.configure(activity, true, (speed / 3.6).coerceIn(0.1, 100.0))
+                    ControlCenter.enableRoute(activity, (speed / 3.6).coerceIn(0.1, 100.0))
                     dialog.dismiss()
                 }
             }
@@ -109,7 +97,12 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
         dialog.show()
     }
     private fun update(action: () -> Unit) {
-        runCatching { action(); changed() }.onFailure { Toast.makeText(activity, R.string.local_storage_unavailable, Toast.LENGTH_LONG).show() }
+        try {
+            action()
+        } catch (_: RuntimeException) {
+            Toast.makeText(activity, R.string.local_storage_unavailable, Toast.LENGTH_LONG).show()
+        }
+        changed()
     }
     fun close() { closed = true; worker.shutdownNow() }
 }

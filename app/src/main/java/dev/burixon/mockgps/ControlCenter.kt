@@ -316,11 +316,17 @@ object ControlCenter {
             .associate { it.id to ReadinessState.UNKNOWN } }.getOrDefault(mapOf("storage_unavailable" to ReadinessState.BLOCKED)))
 
     fun clientsChanged(context: Context) {
-        val s = ensure(context)
+        resetReadiness(context)
+    }
+
+    private fun resetReadiness(context: Context, keepStopped: Boolean = false): Boolean {
+        val current = ensure(context)
         sources = freshSources(context)
-        stopAndReport(context, s.copy(desired = false, generation = s.generation + 1, temporary = null, sessionEndsAtElapsed = null,
-            pendingAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "RECONCILE_REQUIRED"))
-        MockLocationService.releaseTemporary()
+        return stopAndReport(context, current.copy(
+            mode = if (keepStopped) OperatingMode.FORCE_REAL else current.mode,
+            desired = false, generation = current.generation + 1, temporary = null, sessionEndsAtElapsed = null,
+            pendingAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "RECONCILE_REQUIRED"
+        ))
     }
 
     fun chooseLocation(context: Context, latitude: Double, longitude: Double): Boolean {
@@ -329,13 +335,23 @@ object ControlCenter {
         // Picking the route origin still switches playback to a fixed point.
         if (latitude == State.getLat(context) && longitude == State.getLon(context) &&
             !RoutePlayback.enabled(context)) return true
-        clientsChanged(context)
-        if (ensure(context).service == ServiceState.ERROR) return false
+        if (!resetReadiness(context)) return false
         return try {
-            RoutePlayback.configure(context, false)
+            RoutePlayback.disable(context)
             State.setLocation(context, latitude, longitude)
             true
         } catch (_: RuntimeException) { forceReal(context); false }
+    }
+
+    fun enableRoute(context: Context, speedMetersPerSecond: Double) {
+        checkThread()
+        require(speedMetersPerSecond in 0.1..100.0)
+        // Reload once at confirmation in case another window replaced the route while editing speed.
+        val origin = requireNotNull(RoutePlayback.load(context)).points.first().point
+        check(resetReadiness(context, keepStopped = true))
+        State.setLocation(context, origin.latitude, origin.longitude)
+        RoutePlayback.enable(context, speedMetersPerSecond)
+        changed(context)
     }
 
     fun external(context: Context, request: ExternalRequest): AuthResult {
@@ -389,7 +405,7 @@ object ControlCenter {
                     pendingAtElapsed = null, sessionEndsAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "PRESET_SELECTED"))
                 MockLocationService.releaseTemporary()
                 if (!ok) false else try {
-                    RoutePlayback.configure(context, false)
+                    RoutePlayback.disable(context)
                     State.setLocation(context, requireNotNull(preset).point.latitude, preset.point.longitude)
                     true
                 } catch (_: RuntimeException) { forceReal(context); false }
