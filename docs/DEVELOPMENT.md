@@ -26,7 +26,7 @@ A successful debug build writes `app/build/outputs/apk/debug/app-debug.apk`. On 
 
 ## Run it on an emulator
 
-1. In Android Studio’s **Device Manager**, create and start an Android 16 (API 36) virtual device. For a Linux command-line setup, passing `--with-emulator` after the SDK path in the bootstrap also installs the emulator and the API 36 Google APIs x86_64 image.
+1. In Android Studio’s **Device Manager**, create and start an Android 17 (API 37) virtual device. On Linux x86_64, `scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator 37` installs the emulator and the Android 17 base image. Omitting the number after `--with-emulator` keeps the Android 16 Google APIs image for regression checks.
 2. Select the emulator and click **Run**. From a terminal with one emulator connected, use `./gradlew :app:installDebug`, then open **MockGPS** from the app launcher.
 3. Grant precise location access and select **MockGPS** under **Developer options → Select mock location app** on the emulator.
 4. Tap a point on the map or enter coordinates. Tap **Allow simulation**, then **Start simulation**. The status changes to **Simulating location** after both providers accept the first fix. Tap **Stop simulation** and check that **Keep stopped** is selected.
@@ -70,7 +70,22 @@ scripts/android-build.sh
 
 Do not use an emulator as a substitute for testing OEM automation on a physical phone. Device tests are optional and are not part of CI. Provider instrumentation tests explicitly require a disposable emulator and refuse physical phones; OEM shortcut/tile/notification behavior needs separate manual checks on the target device.
 
-JVM results are in `app/build/test-results/testDebugUnitTest/`; lint reports are in `app/build/reports/`. A compiled instrumentation APK does not mean device tests ran. Preserve existing tests for policy, authentication, and provider cleanup when changing those boundaries. Timer coverage includes restoration with live readiness updates, stale actions, manual approval, interrupted recovery and duplicate active requests. `RoutePlanTest` covers interpolation, changing course, repeated waypoints, the date line and GPX extension handling. `PlaybackControlsInstrumentationTest` covers timer input across activity recreation and recovery from damaged route data. The app compiles against API 37 and targets API 36. Before raising the target to API 37, run the map, widget, automation and provider checks on an Android 17 device or emulator.
+JVM results are in `app/build/test-results/testDebugUnitTest/` and lint reports are in `app/build/reports/`. A compiled instrumentation APK does not mean device tests ran. Preserve existing tests for policy, authentication, and provider cleanup when changing those boundaries. Timer coverage includes restoration with live readiness updates, stale actions, manual approval, interrupted recovery and duplicate active requests. `RoutePlanTest` covers interpolation, changing course, repeated waypoints, the date line and GPX extension handling. `PlaybackControlsInstrumentationTest` covers timer input across activity recreation and recovery from damaged route data.
+
+## Check Android 17 compatibility
+
+MockGPS compiles against and targets API 37. Android 10 (API 29) remains the minimum. For a focused check, connect only an unlocked, disposable Android 17 emulator. The provider tests change mock location access and app settings.
+
+```sh
+adb shell getprop ro.build.version.sdk  # Expect 37
+pkg=dev.burixon.mockgps
+tests="$pkg.MapRenderingInstrumentationTest,$pkg.PlaybackControlsInstrumentationTest"
+tests="$tests,$pkg.ReadinessSafetyInstrumentationTest#authenticatedBlockedBroadcastStopsRealManualServiceAndRejectsLateCallbacks"
+tests="$tests,$pkg.ReadinessSafetyInstrumentationTest#temporaryStopRestoresManualSessionButUsesNewPauseEvidence"
+./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$tests"
+```
+
+The map test renders a solid color with the native MapLibre renderer and checks coordinate projection across the date line. It uses a local style so a tile outage cannot decide the result. Check online tiles separately. The other tests cover widget layout, localized editors, route recovery, authenticated broadcasts and cleanup of both mock providers.
 
 ## Verify the session controls
 

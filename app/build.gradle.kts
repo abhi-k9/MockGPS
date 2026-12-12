@@ -15,7 +15,7 @@ android {
     defaultConfig {
         applicationId = "dev.abhik.mockgps"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 21
         versionName = "0.8.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
