@@ -31,6 +31,16 @@ android {
     }
 
     buildTypes {
+        debug {
+            // The device checks only install on one CPU architecture. Ordinary builds
+            // still package every ABI, and release builds ignore this property.
+            providers.gradleProperty("mockgps.emulatorAbi").orNull?.let { abi ->
+                require(abi in setOf("x86", "x86_64", "armeabi-v7a", "arm64-v8a")) {
+                    "Unsupported emulator ABI: $abi"
+                }
+                ndk.abiFilters.add(abi)
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

@@ -26,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: android-${{ github.head_ref || github.ref }}
@@ -39,13 +40,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+          fetch-depth: 2
+      - name: Check for a successful build of these inputs
+        id: inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BEFORE: ${{ github.event.before }}
+        run: scripts/android-ci-inputs.sh
+      - name: Check Tasker dispatcher
+        run: node scripts/test-tasker-dispatch.cjs
+      - if: steps.inputs.outputs.reused != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
       - name: Install verified SDK build prerequisites
+        if: steps.inputs.outputs.reused != 'true'
         run: scripts/setup-android-sdk.sh "$ANDROID_HOME"
-      - name: Check Tasker dispatcher
-        run: node scripts/test-tasker-dispatch.cjs
       - name: Build debug APK, run JVM tests and lint
+        if: steps.inputs.outputs.reused != 'true'
         run: scripts/check-android.sh
+      # Only a successful check can publish this fingerprint in the job metadata.
+      - name: Verified Android inputs ${{ steps.inputs.outputs.digest }}
+        run: echo "Android checks passed."

@@ -1,0 +1,79 @@
+name: Emulator checks
+
+# Run explicitly for device-sensitive changes. Ordinary PRs never boot an emulator.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: emulator-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  renderers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android 17
+        run: scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator 37
+      - name: Build once and check both renderers
+        shell: bash
+        run: |
+          set -euo pipefail
+          adb start-server
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Pmockgps.emulatorAbi=x86_64 \
+            --dependency-verification=strict --max-workers=2 --console=plain &
+          build=$!
+          failed=0
+          check_device() {
+            local name=$1 port=$2 feature=$3 serial="emulator-$2"
+            local log="$RUNNER_TEMP/$name.log"
+            "$ANDROID_HOME/cmdline-tools/19.0/bin/avdmanager" create avd \
+              -n "$name" --path "$ANDROID_AVD_HOME/$name.avd" \
+              -k 'system-images;android-37.0;default;x86_64' -d pixel_2 <<< no
+            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+            # Android 17 needs shared graphics memory for Vulkan and task thumbnails.
+            emulator -avd "$name" -port "$port" -accel on -no-window -no-audio \
+              -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 \
+              -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator \
+              -feature "$feature" > "$log" 2>&1 &
+            local pid=$! deadline=$((SECONDS + 150))
+            until timeout 10 adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | grep -q '^1'; do
+              if ! kill -0 "$pid" 2>/dev/null || ((SECONDS >= deadline)); then
+                tail -60 "$log" >&2
+                return 1
+              fi
+              sleep 2
+            done
+            timeout 20 adb -s "$serial" shell svc power stayon true
+            if [[ -n "$build" ]]; then
+              wait "$build"
+              build=''
+            fi
+            echo "::group::$name"
+            timeout 20 adb -s "$serial" shell input keyevent KEYCODE_WAKEUP
+            timeout 20 adb -s "$serial" shell wm dismiss-keyguard
+            if ! MOCKGPS_EXPECT_RENDERER="$name" scripts/check-emulator.sh "$serial" --prebuilt; then
+              failed=1
+              timeout 15 adb -s "$serial" shell dumpsys window | grep mCurrentFocus || true
+              timeout 15 adb -s "$serial" logcat -d -s AndroidRuntime:E TestRunner:E | tail -40 || true
+              tail -20 "$log"
+            fi
+            timeout 15 adb -s "$serial" logcat -d -s MapRenderingTest:I MockGPS:W | tail -12 || true
+            timeout 10 adb -s "$serial" emu kill || kill "$pid" || true
+            wait "$pid" || true
+            echo "::endgroup::"
+          }
+          # Overlap the first boot with Gradle. Two simultaneous software GPUs
+          # compete for CPU and can leave the activity without window focus.
+          check_device VULKAN 5554 Vulkan
+          check_device OPENGL 5556 -Vulkan
+          exit "$failed"
