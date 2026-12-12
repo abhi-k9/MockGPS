@@ -51,4 +51,8 @@ The worker returns the tokens that Android installed. The main looper saves them
 
 The main screen passes the selected point and injection state to `LocationMap`. Changing the point updates the GeoJSON source. Starting or stopping injection changes the marker color. A style reload reattaches the layers and redraws the current selection even if the point stayed the same.
 
-MapLibre renders HTTPS OpenFreeMap data. Genuine location samples remain in memory and are used while the map is visible. Selected coordinates, presets, route points and map camera settings remain app-private and are excluded from backup and device transfer.
+MapLibre renders HTTPS OpenFreeMap data. [MapRenderer](../app/src/main/java/dev/burixon/mockgps/MapRenderer.kt) selects Vulkan by default. The dual-engine SDK loads one native library for the lifetime of the process, so selection must happen before the first `MapLibre.getInstance` call.
+
+Some Android images advertise Vulkan even when the driver returns zero devices. If Android reports Vulkan 1.0.3 or newer, a [small native check](../app/src/main/jni/vulkan_probe.c) creates a Vulkan instance, counts devices and destroys the instance. If the feature, probe or device is unavailable, the app selects OpenGL and logs one `MAP_OPENGL_*` reason in Logcat and the in-app event history. This check cannot recover from a later driver failure on the render thread. Run the [map rendering test](DEVELOPMENT.md#check-android-17-compatibility) with both engines when updating MapLibre.
+
+Genuine location samples remain in memory and are used while the map is visible. Selected coordinates, presets, route points and map camera settings remain app-private and are excluded from backup and device transfer.

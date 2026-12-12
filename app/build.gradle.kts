@@ -7,6 +7,10 @@ android {
     namespace = "dev.burixon.mockgps"
     compileSdk = 37
     buildToolsVersion = "36.0.0"
+    ndkVersion = "28.2.13676358"
+    externalNativeBuild {
+        ndkBuild { path = file("src/main/jni/Android.mk") }
+    }
 
     buildFeatures {
         buildConfig = true
@@ -15,9 +19,9 @@ android {
     defaultConfig {
         applicationId = "dev.abhik.mockgps"
         minSdk = 29
-        targetSdk = 36
-        versionCode = 21
-        versionName = "0.8.9"
+        targetSdk = 37
+        versionCode = 22
+        versionName = "0.8.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
