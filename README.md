@@ -19,7 +19,7 @@ Use a separate location client to verify the result. Stop an older simulator bef
 - **Force real** stops simulation, cancels pending requests, and prevents automation from restarting it.
 - **Auto** allows enabled integrations to report readiness. A fresh request waits for the configured delay, then asks for confirmation by default. Optional unattended approval can start simulation automatically while the automation session is armed.
 - **Manual start** starts at your selected point while the app is visible. A paused integration blocks it; a new pause or unknown event stops it.
-- **Temporary override** simulates or stops for a chosen duration, then resumes the previous policy using automation updates received during the timer. Use the separate **MockGPS timer** Quick Settings tile to open its controls; the notification has −5/+5 minute buttons. Force real cancels the timer.
+- **Temporary override** simulates or stops for a chosen duration, then resumes the previous policy using automation updates received during the timer. Open the **MockGPS timer** Quick Settings tile to adjust it. The notification offers −5/+5 minute buttons while it shows the override countdown. Force real cancels the timer.
 - The **MockGPS mode** Quick Settings tile switches between Force real and Auto. Its status describes the app's state, not proof of genuine GPS reception.
 
 Automation is optional and disabled by default. Tasker and other intent-capable apps use an authenticated command interface. For launcher and routine actions, enable **Settings → App shortcuts** in MockGPS, then reopen the host's action picker. This publishes Request simulation, Pause requests, Context unknown, Stop simulation, and Open status where supported. See the [setup and API reference](docs/AUTOMATION.md).
@@ -29,7 +29,7 @@ Automation is optional and disabled by default. Tasker and other intent-capable 
 Long-press the home screen, choose **Widgets → MockGPS**, then add **MockGPS compact** or **MockGPS detailed**. Both support resizing and light/dark appearance; available sizes and previews depend on your launcher.
 
 - **Compact:** last reported simulation status, report time, Force real and a shortcut to the timer controls. Tap the header to open the app.
-- **Detailed:** adds mode, unattended-session readiness, combined source state, and the next reported deadline. During an override, −5/+5 minute buttons are available when that override is the next deadline; if the session limit ends sooner, it takes priority. Timer opens the full duration/start/stop controls.
+- **Detailed:** adds mode, unattended-session readiness, combined source state, and the next reported deadline. The −5/+5 minute buttons appear when the override ends before the session limit or there is no limit. The session limit takes priority if both expire together. Timer opens the full duration/start/stop controls.
 
 Force real stops injection and keeps it stopped. Starting or resuming through Timer requires the existing visible controls and prerequisites. Widgets cannot silently select Auto, grant consent or recreate a foreground service. Neither widget displays coordinates, saved-location names, routes, credentials or integration labels.
 
@@ -47,11 +47,13 @@ The quiet profile uses toast changes and one compact ongoing status notification
 
 ## Saved locations, timers and routes
 
-Save named locations from **Saved locations**. Automation can select only presets approved individually by you, using a credential with preset-selection permission. Separate integration credentials have independent permissions, counters and revocation. See the [API reference](docs/AUTOMATION.md#integration-credentials).
+Open **Saved locations** to save up to 50 named points. Choose a saved name and tap **Use location** to center the map on it. Copying coordinates preserves their full precision even when the screen rounds them to six decimal places. Automation can select only presets approved individually by you, using a credential with preset-selection permission. Separate integration credentials have independent permissions, counters and revocation. See the [API reference](docs/AUTOMATION.md#integration-credentials).
 
-Set an optional **Maximum simulation duration** to stop and select Keep stopped after a session limit. The app distinguishes provider cleanup from observing a fresh non-mock fix in this app; it cannot verify other apps’ cached locations.
+Set **Maximum simulation duration** to switch to **Keep stopped** when a session reaches its limit. The countdown starts with the first confirmed fix. Reconfirming the same duration, request delay or fixed point keeps your current session and pending requests intact. The app distinguishes provider cleanup from observing a fresh non-mock fix in this app; it cannot verify other apps’ cached locations.
 
-Import a local UTF-8 GPX file under **Route playback**, then enable a constant playback speed. Routes supply altitude and the current heading on each leg. Playback publishes a stationary fix at the final waypoint, then selects Force real. Only one continuous track segment or route is accepted (2–2000 points, under 1 MiB). Importing or enabling playback stops the current session; it never starts injection. Each new session plays from the beginning.
+Open **Settings → Route playback → Import GPX route** and choose a UTF-8 file. Reopen **Route playback**, enable it and enter a speed in km/h. Tap **Allow simulation**, then **Start route playback**. The map marks the starting point. Selecting a fixed point disables playback, even if you pick the starting point again.
+
+Routes supply altitude and the current heading on each leg. Playback publishes a stationary fix at the final waypoint, then selects Force real. Only one continuous track segment or route is accepted (2–2000 points, up to 1 MiB). Importing or enabling playback stops the current session. Start playback separately when ready. Each new session plays from the beginning.
 
 Timers use elapsed time, so changing the clock does not change their duration. Allow **alarms and reminders** for precise expiry during sleep; otherwise Android may deliver expiry late. Before publishing a fix, the service checks elapsed deadlines regardless of alarm delivery. A stopped override may resume late while Android is asleep. Process death, reboot or application replacement cancels interrupted timers and keeps simulation stopped. See [timer behavior](docs/AUTOMATION.md#temporary-overrides).
 

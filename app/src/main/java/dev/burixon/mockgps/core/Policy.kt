@@ -28,6 +28,12 @@ data class PolicySnapshot(
     val temporary: TemporaryOverride? = null,
     val sessionEndsAtElapsed: Long? = null
 ) {
+    // A session limit forces Keep stopped, even if an override would end at the same instant.
+    val sessionLimitFirst: Boolean
+        get() = sessionEndsAtElapsed != null && sessionEndsAtElapsed <= (temporary?.endsAtElapsed ?: Long.MAX_VALUE)
+    val nextSessionDeadline: Long?
+        get() = if (sessionLimitFirst) sessionEndsAtElapsed else temporary?.endsAtElapsed
+
     val needsConfirmation: Boolean get() = result.startsWith("CONFIRMATION_REQUIRED")
     fun displayStatus(): String = when {
         result == "TIMER_INTERRUPTED" -> "Timer interrupted; Keep stopped selected"

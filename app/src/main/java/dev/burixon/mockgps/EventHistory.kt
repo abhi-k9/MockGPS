@@ -4,9 +4,10 @@ import android.os.SystemClock
 
 /** Bounded, process-local diagnostics. Only fixed codes; never caller input, labels or coordinates. */
 internal object EventHistory {
+    private val validCode = Regex("[A-Z0-9_]{1,100}")
     private val events = ArrayDeque<Pair<Long, String>>()
     fun record(code: String) {
-        if (!code.matches(Regex("[A-Z0-9_]{1,100}"))) return
+        if (!validCode.matches(code)) return
         // Coalesce bursts of the same event so a single noisy transition cannot crowd out the recent history.
         if (events.lastOrNull()?.let { it.second == code && SystemClock.elapsedRealtime() - it.first < 2000 } == true) return
         if (events.size == 48) events.removeFirst()

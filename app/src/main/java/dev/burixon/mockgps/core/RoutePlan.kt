@@ -1,7 +1,10 @@
 package dev.burixon.mockgps.core
 
 import dev.burixon.mockgps.engine.Coordinates
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.StringReader
+import java.nio.ByteBuffer
 import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
@@ -76,6 +79,22 @@ class RoutePlan(points: List<RoutePoint>, val speedMetersPerSecond: Double) {
 
 object GpxRoute {
     const val MAX_BYTES = 1_048_576
+    /** Bound the original bytes even for document providers that do not declare a length. */
+    fun read(stream: InputStream): List<RoutePoint> {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            check(!Thread.currentThread().isInterrupted)
+            val count = stream.read(buffer)
+            if (count < 0) break
+            require(output.size() + count <= MAX_BYTES)
+            output.write(buffer, 0, count)
+        }
+        // A fresh decoder rejects malformed UTF-8 instead of replacing bytes with a placeholder.
+        val text = Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(output.toByteArray()))
+        return parse(text.toString().removePrefix("\uFEFF"))
+    }
+
     /** Call with bounded UTF-8 text. DTDs/entities are rejected before XML parsing. No URI resolution. */
     fun parse(text: String): List<RoutePoint> {
         require(text.length <= MAX_BYTES && '\u0000' !in text)

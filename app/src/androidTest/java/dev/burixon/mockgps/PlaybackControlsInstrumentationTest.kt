@@ -13,6 +13,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -114,6 +115,11 @@ class PlaybackControlsInstrumentationTest {
         try {
             check(prefs.edit().putString("points", "[{}]").commit())
             assertThrows(IllegalStateException::class.java) { RoutePlayback.load(context) }
+            val gpx = "<gpx><rte><rtept lat='1' lon='2'/><rtept lat='1' lon='3'/></rte></gpx>"
+            check(prefs.edit().putString("speed", "damaged").putBoolean("enabled", true).commit())
+            RoutePlayback.Import(gpx.byteInputStream()).save(context)
+            assertEquals(2, requireNotNull(RoutePlayback.load(context)).points.size)
+            assertFalse(RoutePlayback.enabled(context))
             RoutePlayback.clear(context)
             assertNull(RoutePlayback.load(context))
         } finally {

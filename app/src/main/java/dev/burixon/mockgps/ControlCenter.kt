@@ -24,16 +24,11 @@ object ControlCenter {
     private var shortcutReview: Long? = null
     private var diagnostic = CommandDiagnostic()
     fun commandDiagnostic(): CommandDiagnostic { checkThread(); return diagnostic }
-    fun rejected(context: Context, code: String) {
+    // Diagnostics are read on demand. Only state changes should refresh the map, tiles and notification.
+    fun rejected(code: String) {
         checkThread()
-        val next = diagnostic.rejected(code)
+        diagnostic = diagnostic.rejected(code)
         EventHistory.record("COMMAND_REJECTED")
-        if (next != diagnostic) { diagnostic = next; changed(context) }
-    }
-    private fun accepted(context: Context, command: String) {
-        diagnostic = diagnostic.accepted(command)
-        EventHistory.record("COMMAND_ACCEPTED")
-        changed(context)
     }
     private val listeners = linkedSetOf<() -> Unit>()
     private var notifying = false
@@ -144,10 +139,20 @@ object ControlCenter {
             readiness = ReadinessState.UNKNOWN, pendingAtElapsed = null, temporary = null, sessionEndsAtElapsed = null, result = "RECONCILE_REQUIRED"))
     }
     fun setDelay(context: Context, seconds: Long) {
-        ensure(context)
+        val current = ensure(context)
+        if (current.delaySeconds == seconds) return
+        val next = Policy.reduce(current, PolicyEvent.Delay(seconds), now())
         sources = freshSources(context)
-        require(seconds in 0..86400)
-        stopAndReport(context, Policy.reduce(ensure(context), PolicyEvent.Delay(seconds), now()))
+        stopAndReport(context, next)
+    }
+
+    /** Only a new limit invalidates the current session. Reconfirming it must preserve the original deadline. */
+    fun setSessionLimit(context: Context, minutes: Int) {
+        checkThread()
+        require(minutes in 0..1440)
+        if (minutes == AutomationSettings.maxSessionMinutes(context)) return
+        forceReal(context)
+        AutomationSettings.setMaxSessionMinutes(context, minutes)
     }
     fun setIntegrationEnabled(context: Context, enabled: Boolean): Boolean {
         // A no-op must not reset replay protection for an unchanged credential.
@@ -311,25 +316,56 @@ object ControlCenter {
             .associate { it.id to ReadinessState.UNKNOWN } }.getOrDefault(mapOf("storage_unavailable" to ReadinessState.BLOCKED)))
 
     fun clientsChanged(context: Context) {
-        val s = ensure(context)
+        resetReadiness(context)
+    }
+
+    private fun resetReadiness(context: Context, keepStopped: Boolean = false): Boolean {
+        val current = ensure(context)
         sources = freshSources(context)
-        stopAndReport(context, s.copy(desired = false, generation = s.generation + 1, temporary = null, sessionEndsAtElapsed = null,
-            pendingAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "RECONCILE_REQUIRED"))
-        MockLocationService.releaseTemporary()
+        return stopAndReport(context, current.copy(
+            mode = if (keepStopped) OperatingMode.FORCE_REAL else current.mode,
+            desired = false, generation = current.generation + 1, temporary = null, sessionEndsAtElapsed = null,
+            pendingAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "RECONCILE_REQUIRED"
+        ))
     }
 
     fun chooseLocation(context: Context, latitude: Double, longitude: Double): Boolean {
         if (!State.validLat(latitude) || !State.validLon(longitude)) return false
-        clientsChanged(context)
-        if (ensure(context).service == ServiceState.ERROR) return false
+        ensure(context)
+        // Picking the route origin still switches playback to a fixed point.
+        if (latitude == State.getLat(context) && longitude == State.getLon(context) &&
+            !RoutePlayback.enabled(context)) return true
+        if (!resetReadiness(context)) return false
         return try {
-            RoutePlayback.configure(context, false)
+            RoutePlayback.disable(context)
             State.setLocation(context, latitude, longitude)
             true
         } catch (_: RuntimeException) { forceReal(context); false }
     }
 
+    fun enableRoute(context: Context, speedMetersPerSecond: Double) {
+        checkThread()
+        require(speedMetersPerSecond in 0.1..100.0)
+        // Reload once at confirmation in case another window replaced the route while editing speed.
+        val origin = requireNotNull(RoutePlayback.load(context)).points.first().point
+        check(resetReadiness(context, keepStopped = true))
+        State.setLocation(context, origin.latitude, origin.longitude)
+        RoutePlayback.enable(context, speedMetersPerSecond)
+        changed(context)
+    }
+
     fun external(context: Context, request: ExternalRequest): AuthResult {
+        val result = handleExternal(context, request)
+        if (result.accepted) {
+            diagnostic = diagnostic.accepted(requireNotNull(request.automationCommand).wireName)
+            EventHistory.record("COMMAND_ACCEPTED")
+        } else {
+            rejected(result.code)
+        }
+        return result
+    }
+
+    private fun handleExternal(context: Context, request: ExternalRequest): AuthResult {
         val s = ensure(context)
         val client = try { IntegrationClients.find(context, request.token) } catch (_: RuntimeException) {
             forceReal(context)
@@ -340,7 +376,7 @@ object ControlCenter {
             client?.token ?: AutomationAccess.token(context), request, System.currentTimeMillis(),
             client?.lastSequence ?: s.lastSequence, client?.lastEventTime ?: s.lastEventTime,
             if (client != null) sources.clients[client.id] ?: ReadinessState.UNKNOWN else sources.external)
-        if (!auth.accepted) { rejected(context, auth.code); return auth }
+        if (!auth.accepted) return auth
         requireNotNull(command)
         if (client != null && client.scopes.none { it.permits(command) }) return AuthResult(false, "SCOPE_DENIED")
         val preset = if (command == AutomationCommand.SELECT_PRESET) {
@@ -349,7 +385,7 @@ object ControlCenter {
             if (candidate?.automationAllowed != true) return AuthResult(false, "PRESET_UNAVAILABLE")
             candidate
         } else null
-        if (command == AutomationCommand.STATUS) { accepted(context, command.wireName); return auth }
+        if (command == AutomationCommand.STATUS) return auth
         if (client != null) {
             try { IntegrationClients.consume(context, client, request.sequence, request.eventTime) }
             catch (_: RuntimeException) { forceReal(context); return AuthResult(false, "STORAGE_UNAVAILABLE") }
@@ -369,7 +405,7 @@ object ControlCenter {
                     pendingAtElapsed = null, sessionEndsAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "PRESET_SELECTED"))
                 MockLocationService.releaseTemporary()
                 if (!ok) false else try {
-                    RoutePlayback.configure(context, false)
+                    RoutePlayback.disable(context)
                     State.setLocation(context, requireNotNull(preset).point.latitude, preset.point.longitude)
                     true
                 } catch (_: RuntimeException) { forceReal(context); false }
@@ -386,11 +422,7 @@ object ControlCenter {
         val acceptedDurably = persisted || (command != AutomationCommand.SELECT_PRESET &&
             ((client == null && durableLastSequence >= request.sequence) ||
                 (client != null && ensure(context).result == "CLEANUP_UNCERTAIN")))
-        return if (acceptedDurably) {
-            accepted(context, command.wireName); auth
-        } else {
-            rejected(context, "STORAGE_UNAVAILABLE"); AuthResult(false, "STORAGE_UNAVAILABLE")
-        }
+        return if (acceptedDurably) auth else AuthResult(false, "STORAGE_UNAVAILABLE")
     }
     fun setShortcutsEnabled(context: Context, enabled: Boolean) {
         ensure(context)
@@ -404,12 +436,14 @@ object ControlCenter {
             AutomationShortcuts.publish(app) { success ->
                 if (!success && enabled && AutomationShortcuts.enabled(app)) {
                     setShortcutsEnabled(app, false)
-                    rejected(app, "SHORTCUT_STORAGE_FAILED")
+                    rejected("SHORTCUT_STORAGE_FAILED")
+                    changed(app)
                 }
             }
         } catch (_: RuntimeException) {
             sources = freshSources(context)
-            rejected(context, "SHORTCUT_STORAGE_FAILED")
+            rejected("SHORTCUT_STORAGE_FAILED")
+            changed(context)
         }
     }
     fun shortcutCommand(context: Context, command: String) {
@@ -545,8 +579,14 @@ object ControlCenter {
 
     fun finishOverride(context: Context, id: Long) {
         val s = ensure(context)
-        val next = OverridePolicy.finish(s, id, now())
-        if (next == s) return
+        if (s.temporary?.id != id) return
+        val elapsed = now()
+        // The user can tap End after sleep but before Android delivers the session alarm.
+        if (SessionExpiry.at(s, elapsed) == SessionExpiry.CEILING) {
+            stopAtSessionLimit(context)
+            return
+        }
+        val next = OverridePolicy.finish(s, id, elapsed)
         EventHistory.record("OVERRIDE_ENDED")
         if (!stopAndReport(context, next)) { MockLocationService.releaseTemporary(); return }
         val committed = ensure(context)
@@ -570,10 +610,15 @@ object ControlCenter {
     fun expireSessions(context: Context) {
         val s = ensure(context)
         when (SessionExpiry.at(s, now())) {
-            SessionExpiry.CEILING -> { forceReal(context); EventHistory.record("SESSION_LIMIT_REACHED") }
+            SessionExpiry.CEILING -> stopAtSessionLimit(context)
             SessionExpiry.OVERRIDE -> s.temporary?.let { finishOverride(context, it.id) }
             SessionExpiry.NONE -> Unit
         }
+    }
+
+    private fun stopAtSessionLimit(context: Context) {
+        forceReal(context)
+        EventHistory.record("SESSION_LIMIT_REACHED")
     }
 
     fun observeGenuineFix(context: Context, elapsedNanos: Long) {

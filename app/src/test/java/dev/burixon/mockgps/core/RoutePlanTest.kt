@@ -63,6 +63,17 @@ class RoutePlanTest {
             RoutePoint(Coordinates(1.0, 2.001))), points)
     }
 
+    @Test fun byteLimitAppliesBeforeDecodingAndMalformedUtf8IsRejected() {
+        val route = "<gpx><rte><rtept lat='1' lon='2'/><rtept lat='1' lon='3'/></rte></gpx>"
+        val withBom = "\uFEFF$route"
+        assertEquals(GpxRoute.parse(route), GpxRoute.read(withBom.byteInputStream()))
+        val exact = route.padEnd(GpxRoute.MAX_BYTES)
+        assertEquals(2, GpxRoute.read(exact.byteInputStream()).size)
+        assertThrows(IllegalArgumentException::class.java) { GpxRoute.read((exact + " ").byteInputStream()) }
+        val broken = "<!--".toByteArray() + 0xFF.toByte() + "-->$route".toByteArray()
+        assertThrows(java.nio.charset.CharacterCodingException::class.java) { GpxRoute.read(broken.inputStream()) }
+    }
+
     @Test fun malformedUnboundedAndEntityInputIsRejected() {
         val invalid = listOf(
             "<!DOCTYPE gpx SYSTEM 'https://example.invalid/file'><gpx/>",

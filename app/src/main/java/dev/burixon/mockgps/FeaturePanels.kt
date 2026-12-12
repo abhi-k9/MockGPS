@@ -12,7 +12,11 @@ import dev.burixon.mockgps.core.ClientScope
 import dev.burixon.mockgps.engine.Coordinates
 
 /** Secondary local configuration screens; policy and Android effects remain in ControlCenter. */
-internal class FeaturePanels(private val activity: AppCompatActivity, private val changed: () -> Unit) {
+internal class FeaturePanels(
+    private val activity: AppCompatActivity,
+    private val changed: () -> Unit,
+    private val centerSelection: () -> Unit,
+) {
     private fun message(text: String) = Toast.makeText(activity, text, Toast.LENGTH_LONG).show()
     private fun guarded(action: () -> Unit) {
         try { action(); changed() } catch (_: RuntimeException) { message(activity.getString(R.string.local_storage_unavailable)) }
@@ -38,7 +42,11 @@ internal class FeaturePanels(private val activity: AppCompatActivity, private va
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val value = name.text.toString().trim()
                 if (value.isBlank() || value.length > 80) name.error = activity.getString(R.string.invalid_name)
-                else guarded { LocationPresets.save(activity, value, Coordinates(latitude, longitude), approval.isChecked); dialog.dismiss() }
+                else guarded {
+                    val saved = LocationPresets.save(activity, value, Coordinates(latitude, longitude), approval.isChecked)
+                    if (saved == null) message(activity.getString(R.string.preset_limit, LocationPresets.CAPACITY))
+                    else dialog.dismiss()
+                }
             }
         }
         dialog.show()
@@ -50,10 +58,16 @@ internal class FeaturePanels(private val activity: AppCompatActivity, private va
         MaterialAlertDialogBuilder(activity).setTitle(value.name)
             .setItems(options) { _, index -> guarded {
                 when (index) {
-                    0 -> check(ControlCenter.chooseLocation(activity, value.point.latitude, value.point.longitude))
+                    0 -> {
+                        check(ControlCenter.chooseLocation(activity, value.point.latitude, value.point.longitude))
+                        centerSelection()
+                    }
                     1 -> copySensitive("Preset ID", value.id)
                     2 -> LocationPresets.approve(activity, value.id, !value.automationAllowed)
-                    3 -> LocationPresets.remove(activity, value.id)
+                    3 -> MaterialAlertDialogBuilder(activity).setTitle(R.string.delete_preset)
+                        .setMessage(activity.getString(R.string.confirm_delete_preset, value.name))
+                        .setPositiveButton(R.string.delete) { _, _ -> guarded { LocationPresets.remove(activity, value.id) } }
+                        .setNegativeButton(android.R.string.cancel, null).show()
                 }
             } }.show()
     }
@@ -92,6 +106,11 @@ internal class FeaturePanels(private val activity: AppCompatActivity, private va
                 val selected = scopes.filterIndexed { index, _ -> checks[index].isChecked }.toSet()
                 if (label.isBlank() || label.length > 80 || selected.isEmpty()) name.error = activity.getString(R.string.invalid_name_and_scope)
                 else guarded {
+                    // Check at submission, before stopping a session for a credential we cannot add.
+                    if (IntegrationClients.all(activity).size >= IntegrationClients.CAPACITY) {
+                        message(activity.getString(R.string.client_limit, IntegrationClients.CAPACITY))
+                        return@guarded
+                    }
                     // Stop under the old set of clients first, then rebuild readiness with the new client included.
                     ControlCenter.clientsChanged(activity)
                     val value = IntegrationClients.add(activity, label, selected)
@@ -134,9 +153,7 @@ internal class FeaturePanels(private val activity: AppCompatActivity, private va
                 val minutes = input.text.toString().toIntOrNull()
                 if (minutes == null || minutes !in 0..1440) input.error = activity.getString(R.string.invalid_session_limit)
                 else guarded {
-                    // A changed ceiling applies to the next session; invalidate the current one first.
-                    ControlCenter.forceReal(activity)
-                    AutomationSettings.setMaxSessionMinutes(activity, minutes)
+                    ControlCenter.setSessionLimit(activity, minutes)
                     dialog.dismiss()
                 }
             }

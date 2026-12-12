@@ -23,7 +23,7 @@
     <string name="revoke_confirmation">This disables intent automation and invalidates the current credential. Configure a new credential before enabling it again.</string>
     <string name="revoke_short">Revoke</string>
     <string name="automation_delay">Request delay</string>
-    <string name="delay_description">Seconds to wait after an automation request before starting unattended simulation or asking for your confirmation (0–3600).</string>
+    <string name="delay_description">Wait 0–3600 seconds before starting unattended simulation or asking for confirmation. Changing the delay stops the session and clears pending requests.</string>
     <plurals name="delay_seconds">
         <item quantity="one">Request delay: %1$d second</item>
         <item quantity="other">Request delay: %1$d seconds</item>

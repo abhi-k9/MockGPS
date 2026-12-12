@@ -51,6 +51,26 @@ class ReadinessSafetyInstrumentationTest {
         command, System.currentTimeMillis(), ++sequence)
     private fun command(command: String) = main { ControlCenter.external(context, request(command)) }
 
+    @Test fun diagnosticsDoNotRefreshControlsForStatusOrInvalidCommands() {
+        main {
+            var updates = 0
+            val listener: () -> Unit = { updates++ }
+            ControlCenter.addListener(listener)
+            try {
+                assertTrue(ControlCenter.external(context, request("status")).accepted)
+                val rejected = ControlCenter.external(context, request("status").copy(token = "invalid"))
+                assertFalse(rejected.accepted)
+                assertEquals("status", ControlCenter.commandDiagnostic().lastAccepted)
+                assertEquals("UNAUTHORIZED", ControlCenter.commandDiagnostic().lastRejected)
+                assertEquals(0, updates)
+                assertTrue(ControlCenter.external(context, request("pause")).accepted)
+                assertTrue(updates > 0)
+            } finally {
+                ControlCenter.removeListener(listener)
+            }
+        }
+    }
+
     @Test fun newerSequenceCannotMakeStaleRequestOverrideBlocked() {
         main {
             val paused = request("pause")
@@ -629,6 +649,69 @@ class ReadinessSafetyInstrumentationTest {
         assertFalse(snapshot().desired)
         assertFalse(main { MockLocationService.hasOwnedProviders(context) })
     }
+    @Test fun selectingTheRouteOriginAsAFixedPointDisablesPlayback() {
+        val gpx = "<gpx><rte><rtept lat='1' lon='2'/><rtept lat='1' lon='3'/></rte></gpx>"
+        val imported = RoutePlayback.Import(gpx.byteInputStream())
+        main {
+            imported.save(context)
+            ControlCenter.enableRoute(context, 5.0)
+            assertEquals(OperatingMode.FORCE_REAL, ControlCenter.snapshot(context).mode)
+            assertTrue(RoutePlayback.enabled(context))
+            assertEquals(5.0, requireNotNull(RoutePlayback.load(context)).speedMetersPerSecond, 0.0)
+            assertEquals(1.0, State.getLat(context))
+            assertEquals(2.0, State.getLon(context))
+            assertTrue(ControlCenter.chooseLocation(context, 1.0, 2.0))
+            assertFalse(RoutePlayback.enabled(context))
+        }
+    }
+
+    @Test fun stopRemainsVisibleWithLongSourceDetails() {
+        startManualAndAwaitInjection()
+        scenario!!.onActivity { activity ->
+            val details = activity.findViewById<android.widget.TextView>(R.id.sourceStatus)
+            details.text = List(16) { "Readiness source $it: UNKNOWN" }.joinToString("\n")
+        }
+        instrumentation.waitForIdleSync()
+        scenario!!.onActivity { activity ->
+            val stop = activity.findViewById<android.widget.Button>(R.id.toggleButton)
+            val bounds = android.graphics.Rect()
+            assertTrue(stop.getGlobalVisibleRect(bounds))
+            assertEquals(stop.height, bounds.height())
+            assertEquals(activity.getString(R.string.stop_and_force_real), stop.text.toString())
+            stop.performClick()
+        }
+        assertEquals(OperatingMode.FORCE_REAL, snapshot().mode)
+        assertFalse(main { MockLocationService.hasOwnedProviders(context) })
+    }
+
+    @Test fun unchangedControlsPreservePendingAndActiveSessions() {
+        fun saveExistingValues() = main {
+            ControlCenter.setDelay(context, ControlCenter.snapshot(context).delaySeconds)
+            ControlCenter.setSessionLimit(context, AutomationSettings.maxSessionMinutes(context))
+            assertTrue(ControlCenter.chooseLocation(context, 0.01, 0.01))
+        }
+
+        main { ControlCenter.setDelay(context, 120) }
+        assertTrue(command("request_simulation").accepted)
+        val pending = snapshot()
+        assertNotNull(pending.pendingAtElapsed)
+        saveExistingValues()
+        assertEquals(pending, snapshot())
+
+        main { AutomationSettings.setMaxSessionMinutes(context, 15) }
+        startManualAndAwaitInjection()
+        val active = snapshot()
+        assertNotNull(active.sessionEndsAtElapsed)
+        saveExistingValues()
+        assertEquals(active, snapshot())
+        assertTrue(main { MockLocationService.hasOwnedProviders(context) })
+
+        main { ControlCenter.setSessionLimit(context, 0) }
+        assertEquals(OperatingMode.FORCE_REAL, snapshot().mode)
+        assertNull(snapshot().sessionEndsAtElapsed)
+        assertFalse(main { MockLocationService.hasOwnedProviders(context) })
+    }
+
     @Test fun tappingSelectedAllowPreservesPendingRequestsAndActiveSimulation() {
         fun tapAllow() = scenario!!.onActivity { activity ->
             activity.findViewById<android.view.View>(R.id.autoButton).performClick()

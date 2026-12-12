@@ -12,15 +12,16 @@ import android.service.quicksettings.TileService
 class OverrideTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
-        val timer = ControlCenter.snapshot(this).temporary
+        val snapshot = ControlCenter.snapshot(this)
+        val deadline = snapshot.nextSessionDeadline
         qsTile?.apply {
             icon = Icon.createWithResource(this@OverrideTileService, R.drawable.ic_location_timer)
             label = getString(R.string.timer_tile)
-            subtitle = if (timer == null) getString(R.string.set_temporary_override) else {
-                val minutes = ((timer.endsAtElapsed - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 59_999) / 60_000
-                getString(R.string.timer_minutes_remaining, minutes)
+            subtitle = if (deadline == null) getString(R.string.set_temporary_override) else {
+                val minutes = ((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 59_999) / 60_000
+                getString(if (snapshot.sessionLimitFirst) R.string.session_minutes_remaining else R.string.timer_minutes_remaining, minutes)
             }
-            state = if (timer == null) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
+            state = if (snapshot.temporary == null) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
             contentDescription = "$label. $subtitle"
             updateTile()
         }

@@ -394,7 +394,9 @@ class MockLocationService : Service() {
         val state = ControlCenter.snapshot(this)
         state.temporary?.let { timer ->
             return notification(if (timer.kind == dev.burixon.mockgps.core.OverrideKind.SIMULATE)
-                "Temporary simulation" else "Temporary stop", "Returns to the updated policy when the timer ends.")
+                "Temporary simulation" else "Temporary stop",
+                if (state.sessionLimitFirst) getString(R.string.session_limit_first)
+                else "Returns to the updated policy when the timer ends.")
         }
         return when {
             generation >= 0 && state.desired && state.service == ServiceState.INJECTING ->
@@ -430,10 +432,11 @@ class MockLocationService : Service() {
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_SERVICE)
         // Notification.Builder takes wall time. Convert only for display and keep expiry on the elapsed clock.
-        val end = listOfNotNull(state.temporary?.endsAtElapsed, state.sessionEndsAtElapsed).minOrNull()
+        val end = state.nextSessionDeadline
         if (end != null) builder.setWhen(System.currentTimeMillis() + (end - SystemClock.elapsedRealtime()).coerceAtLeast(0))
             .setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
-        state.temporary?.let { timer ->
+        // Actions must adjust the displayed countdown, never imply that the hard limit can move.
+        state.temporary?.takeUnless { state.sessionLimitFirst }?.let { timer ->
             fun action(action: String, request: Int) = PendingIntent.getBroadcast(this, request,
                 Intent(this, OverrideActionReceiver::class.java).setAction(action)
                     .setData("mockgps://override/${timer.id}/$action".toUri()).putExtra("session", timer.id),

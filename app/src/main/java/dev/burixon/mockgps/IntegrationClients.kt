@@ -2,6 +2,7 @@ package dev.burixon.mockgps
 
 import android.content.Context
 import dev.burixon.mockgps.core.ClientScope
+import dev.burixon.mockgps.core.CommandAuth
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -13,29 +14,32 @@ internal data class IntegrationClient(val id: String, val name: String, val toke
 
 /** Independent capabilities and replay counters. A failed commit closes access until process restart. */
 internal object IntegrationClients {
+    const val CAPACITY = 16
+
     private var storageFailed = false
     private fun prefs(context: Context) = context.getSharedPreferences("integration_clients", Context.MODE_PRIVATE)
     fun all(context: Context): List<IntegrationClient> = readStoredJson {
         check(!storageFailed)
         val array = JSONArray(prefs(context).getString("values", "[]"))
-        require(array.length() <= 16)
+        require(array.length() <= CAPACITY)
         (0 until array.length()).map { index ->
             val value = array.getJSONObject(index)
             val scopes = value.getJSONArray("scopes")
             IntegrationClient(value.getString("id"), value.getString("name"), value.getString("token"),
                 (0 until scopes.length()).map { ClientScope.valueOf(scopes.getString(it)) }.toSet(),
                 value.getLong("seq"), value.getLong("time"))
-                .also { require(it.id.length == 36 && it.name.length in 1..80 && it.token.matches(Regex("[a-f0-9]{64}"))) }
+                .also { require(it.id.length == 36 && it.name.length in 1..80 && CommandAuth.validTokenFormat(it.token)) }
         }
     }
     fun find(context: Context, token: String?): IntegrationClient? {
-        if (token == null || !token.matches(Regex("[a-f0-9]{64}"))) return null
-        return all(context).firstOrNull { MessageDigest.isEqual(it.token.toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII)) }
+        if (token == null || !CommandAuth.validTokenFormat(token)) return null
+        val supplied = token.toByteArray(Charsets.US_ASCII)
+        return all(context).firstOrNull { MessageDigest.isEqual(it.token.toByteArray(Charsets.US_ASCII), supplied) }
     }
     fun add(context: Context, name: String, scopes: Set<ClientScope>): IntegrationClient {
         require(name.isNotBlank() && name.length <= 80 && scopes.isNotEmpty())
         val existing = all(context)
-        require(existing.size < 16)
+        require(existing.size < CAPACITY)
         val token = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
         val client = IntegrationClient(UUID.randomUUID().toString(), name.trim(), token, scopes)
         write(context, existing + client)

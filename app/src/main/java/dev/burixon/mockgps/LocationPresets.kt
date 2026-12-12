@@ -10,13 +10,15 @@ internal data class LocationPreset(val id: String, val name: String, val point: 
 
 /** Private user-selected locations. Automation access is opt-in for each individual preset. */
 internal object LocationPresets {
+    const val CAPACITY = 50
+
     // After a failed commit the cached approval flags may differ from disk. Stop serving presets for this process.
     private var storageFailed = false
     private fun prefs(context: Context) = context.getSharedPreferences("location_presets", Context.MODE_PRIVATE)
     fun all(context: Context): List<LocationPreset> = readStoredJson {
         check(!storageFailed)
         val values = JSONArray(prefs(context).getString("values", "[]"))
-        require(values.length() <= 50)
+        require(values.length() <= CAPACITY)
         (0 until values.length()).map { index ->
             val value = values.getJSONObject(index)
             LocationPreset(value.getString("id"), value.getString("name"),
@@ -24,11 +26,12 @@ internal object LocationPresets {
                 .also { require(it.point.valid && it.name.length in 1..80 && it.id.length == 36) }
         }
     }
-    fun save(context: Context, name: String, point: Coordinates, approved: Boolean): LocationPreset {
+    /** A full list is recoverable by deleting a preset. Other storage failures propagate to the caller. */
+    fun save(context: Context, name: String, point: Coordinates, approved: Boolean): LocationPreset? {
         require(name.isNotBlank() && name.length <= 80 && point.valid)
-        val preset = LocationPreset(UUID.randomUUID().toString(), name.trim(), point, approved)
         val existing = all(context)
-        require(existing.size < 50)
+        if (existing.size >= CAPACITY) return null
+        val preset = LocationPreset(UUID.randomUUID().toString(), name.trim(), point, approved)
         write(context, existing + preset)
         return preset
     }

@@ -1,10 +1,12 @@
 package dev.burixon.mockgps
 
 import android.content.Context
+import dev.burixon.mockgps.core.GpxRoute
 import dev.burixon.mockgps.core.RoutePlan
 import dev.burixon.mockgps.core.RoutePoint
 import dev.burixon.mockgps.engine.Coordinates
 import org.json.JSONArray
+import java.io.InputStream
 
 /** Bounded local route data; file names, GPX metadata and content URIs are not retained. */
 internal object RoutePlayback {
@@ -20,21 +22,30 @@ internal object RoutePlayback {
         }
         RoutePlan(points, prefs(context).getFloat("speed", 1.4f).toDouble())
     }
-    fun save(context: Context, points: List<RoutePoint>) {
-        // Reuse playback’s geometry checks before replacing the saved route, even when playback is disabled.
-        RoutePlan(points, 1.4)
-        val array = JSONArray()
-        points.forEach { array.put(JSONArray().put(it.point.latitude).put(it.point.longitude).put(it.altitude)) }
-        prefs(context).commitChanges {
-            putString("points", array.toString())
+    /** Build the preference payload on the import worker. Only the final write runs on the main thread. */
+    class Import(stream: InputStream) {
+        private val encoded = JSONArray().apply {
+            for (point in GpxRoute.read(stream)) {
+                put(JSONArray().put(point.point.latitude).put(point.point.longitude).put(point.altitude))
+            }
+        }.toString()
+
+        fun save(context: Context) = prefs(context).commitChanges {
+            // A replacement must also recover a route with a corrupt stored speed.
+            remove("speed")
+            putString("points", encoded)
             putBoolean("enabled", false)
         }
     }
-    fun configure(context: Context, enabled: Boolean, speed: Double = 1.4) {
+
+    fun disable(context: Context) {
+        if (enabled(context)) prefs(context).commitChanges { putBoolean("enabled", false) }
+    }
+
+    fun enable(context: Context, speed: Double) {
         require(speed.isFinite() && speed in 0.1..100.0)
-        if (enabled) { requireNotNull(load(context)); }
         prefs(context).commitChanges {
-            putBoolean("enabled", enabled)
+            putBoolean("enabled", true)
             putFloat("speed", speed.toFloat())
         }
     }
