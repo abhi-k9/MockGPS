@@ -24,16 +24,11 @@ object ControlCenter {
     private var shortcutReview: Long? = null
     private var diagnostic = CommandDiagnostic()
     fun commandDiagnostic(): CommandDiagnostic { checkThread(); return diagnostic }
-    fun rejected(context: Context, code: String) {
+    // Diagnostics are read on demand. Only state changes should refresh the map, tiles and notification.
+    fun rejected(code: String) {
         checkThread()
-        val next = diagnostic.rejected(code)
+        diagnostic = diagnostic.rejected(code)
         EventHistory.record("COMMAND_REJECTED")
-        if (next != diagnostic) { diagnostic = next; changed(context) }
-    }
-    private fun accepted(context: Context, command: String) {
-        diagnostic = diagnostic.accepted(command)
-        EventHistory.record("COMMAND_ACCEPTED")
-        changed(context)
     }
     private val listeners = linkedSetOf<() -> Unit>()
     private var notifying = false
@@ -344,6 +339,17 @@ object ControlCenter {
     }
 
     fun external(context: Context, request: ExternalRequest): AuthResult {
+        val result = handleExternal(context, request)
+        if (result.accepted) {
+            diagnostic = diagnostic.accepted(requireNotNull(request.automationCommand).wireName)
+            EventHistory.record("COMMAND_ACCEPTED")
+        } else {
+            rejected(result.code)
+        }
+        return result
+    }
+
+    private fun handleExternal(context: Context, request: ExternalRequest): AuthResult {
         val s = ensure(context)
         val client = try { IntegrationClients.find(context, request.token) } catch (_: RuntimeException) {
             forceReal(context)
@@ -354,7 +360,7 @@ object ControlCenter {
             client?.token ?: AutomationAccess.token(context), request, System.currentTimeMillis(),
             client?.lastSequence ?: s.lastSequence, client?.lastEventTime ?: s.lastEventTime,
             if (client != null) sources.clients[client.id] ?: ReadinessState.UNKNOWN else sources.external)
-        if (!auth.accepted) { rejected(context, auth.code); return auth }
+        if (!auth.accepted) return auth
         requireNotNull(command)
         if (client != null && client.scopes.none { it.permits(command) }) return AuthResult(false, "SCOPE_DENIED")
         val preset = if (command == AutomationCommand.SELECT_PRESET) {
@@ -363,7 +369,7 @@ object ControlCenter {
             if (candidate?.automationAllowed != true) return AuthResult(false, "PRESET_UNAVAILABLE")
             candidate
         } else null
-        if (command == AutomationCommand.STATUS) { accepted(context, command.wireName); return auth }
+        if (command == AutomationCommand.STATUS) return auth
         if (client != null) {
             try { IntegrationClients.consume(context, client, request.sequence, request.eventTime) }
             catch (_: RuntimeException) { forceReal(context); return AuthResult(false, "STORAGE_UNAVAILABLE") }
@@ -400,11 +406,7 @@ object ControlCenter {
         val acceptedDurably = persisted || (command != AutomationCommand.SELECT_PRESET &&
             ((client == null && durableLastSequence >= request.sequence) ||
                 (client != null && ensure(context).result == "CLEANUP_UNCERTAIN")))
-        return if (acceptedDurably) {
-            accepted(context, command.wireName); auth
-        } else {
-            rejected(context, "STORAGE_UNAVAILABLE"); AuthResult(false, "STORAGE_UNAVAILABLE")
-        }
+        return if (acceptedDurably) auth else AuthResult(false, "STORAGE_UNAVAILABLE")
     }
     fun setShortcutsEnabled(context: Context, enabled: Boolean) {
         ensure(context)
@@ -418,12 +420,14 @@ object ControlCenter {
             AutomationShortcuts.publish(app) { success ->
                 if (!success && enabled && AutomationShortcuts.enabled(app)) {
                     setShortcutsEnabled(app, false)
-                    rejected(app, "SHORTCUT_STORAGE_FAILED")
+                    rejected("SHORTCUT_STORAGE_FAILED")
+                    changed(app)
                 }
             }
         } catch (_: RuntimeException) {
             sources = freshSources(context)
-            rejected(context, "SHORTCUT_STORAGE_FAILED")
+            rejected("SHORTCUT_STORAGE_FAILED")
+            changed(context)
         }
     }
     fun shortcutCommand(context: Context, command: String) {

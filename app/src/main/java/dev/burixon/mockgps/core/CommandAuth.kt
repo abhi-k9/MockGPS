@@ -8,13 +8,19 @@ data class ExternalRequest(val api: Int, val token: String?, val command: String
 }
 data class AuthResult(val accepted: Boolean, val code: String)
 object CommandAuth {
+    private val presetIdPattern = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
+    private val fields = setOf("api", "token", "command", "event_time", "seq")
+    private val presetFields = fields + "preset_id"
+
+    internal fun validTokenFormat(token: String): Boolean =
+        token.length == 64 && token.all { it in '0'..'9' || it in 'a'..'f' }
+
     /** Read raw Bundle values without coercion or Android type-warning logs containing supplied values. */
     fun parse(extras: Map<String, Any?>): ExternalRequest? {
-        val expected = setOf("api", "token", "command", "event_time", "seq") +
-            if (extras["command"] == "select_preset") setOf("preset_id") else emptySet()
+        val expected = if (extras["command"] == "select_preset") presetFields else fields
         if (extras.keys != expected) return null
         val preset = if ("preset_id" in extras) (extras["preset_id"] as? String)?.takeIf {
-            it.matches(Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"))
+            presetIdPattern.matches(it)
         } ?: return null else null
         return ExternalRequest(extras["api"] as? Int ?: return null,
             extras["token"] as? String ?: return null, extras["command"] as? String ?: return null,
@@ -28,8 +34,7 @@ object CommandAuth {
         if (!enabled) return reject("DISABLED")
         if (request.api != AutomationCommand.API_VERSION) return reject("UNSUPPORTED_API")
         val supplied = request.token
-        if (supplied == null || supplied.length != 64 || expectedToken == null || expectedToken.length != 64 ||
-            !supplied.all { it in '0'..'9' || it in 'a'..'f' } ||
+        if (supplied == null || !validTokenFormat(supplied) || expectedToken == null || expectedToken.length != 64 ||
             !MessageDigest.isEqual(expectedToken.toByteArray(Charsets.US_ASCII), supplied.toByteArray(Charsets.US_ASCII))) {
             return reject("UNAUTHORIZED")
         }

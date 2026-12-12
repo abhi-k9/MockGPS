@@ -2,6 +2,7 @@ package dev.burixon.mockgps
 
 import android.content.Context
 import dev.burixon.mockgps.core.ClientScope
+import dev.burixon.mockgps.core.CommandAuth
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
@@ -25,12 +26,13 @@ internal object IntegrationClients {
             IntegrationClient(value.getString("id"), value.getString("name"), value.getString("token"),
                 (0 until scopes.length()).map { ClientScope.valueOf(scopes.getString(it)) }.toSet(),
                 value.getLong("seq"), value.getLong("time"))
-                .also { require(it.id.length == 36 && it.name.length in 1..80 && it.token.matches(Regex("[a-f0-9]{64}"))) }
+                .also { require(it.id.length == 36 && it.name.length in 1..80 && CommandAuth.validTokenFormat(it.token)) }
         }
     }
     fun find(context: Context, token: String?): IntegrationClient? {
-        if (token == null || !token.matches(Regex("[a-f0-9]{64}"))) return null
-        return all(context).firstOrNull { MessageDigest.isEqual(it.token.toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII)) }
+        if (token == null || !CommandAuth.validTokenFormat(token)) return null
+        val supplied = token.toByteArray(Charsets.US_ASCII)
+        return all(context).firstOrNull { MessageDigest.isEqual(it.token.toByteArray(Charsets.US_ASCII), supplied) }
     }
     fun add(context: Context, name: String, scopes: Set<ClientScope>): IntegrationClient {
         require(name.isNotBlank() && name.length <= 80 && scopes.isNotEmpty())

@@ -51,6 +51,26 @@ class ReadinessSafetyInstrumentationTest {
         command, System.currentTimeMillis(), ++sequence)
     private fun command(command: String) = main { ControlCenter.external(context, request(command)) }
 
+    @Test fun diagnosticsDoNotRefreshControlsForStatusOrInvalidCommands() {
+        main {
+            var updates = 0
+            val listener: () -> Unit = { updates++ }
+            ControlCenter.addListener(listener)
+            try {
+                assertTrue(ControlCenter.external(context, request("status")).accepted)
+                val rejected = ControlCenter.external(context, request("status").copy(token = "invalid"))
+                assertFalse(rejected.accepted)
+                assertEquals("status", ControlCenter.commandDiagnostic().lastAccepted)
+                assertEquals("UNAUTHORIZED", ControlCenter.commandDiagnostic().lastRejected)
+                assertEquals(0, updates)
+                assertTrue(ControlCenter.external(context, request("pause")).accepted)
+                assertTrue(updates > 0)
+            } finally {
+                ControlCenter.removeListener(listener)
+            }
+        }
+    }
+
     @Test fun newerSequenceCannotMakeStaleRequestOverrideBlocked() {
         main {
             val paused = request("pause")
