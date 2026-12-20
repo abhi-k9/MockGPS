@@ -64,6 +64,16 @@ class PolicyTest {
         assertEquals("Waiting for automation delay", s.displayStatus())
     }
 
+    @Test fun failedCleanupCannotBeTurnedIntoAStartByAnAlreadyQueuedAlarm() {
+        val pending = requestPending().copy(unattendedApproval = true)
+        val deadline = PolicyEvent.Deadline(pending.generation)
+        val failed = pending.afterCleanup(false)
+        assertNull(failed.pendingAtElapsed)
+        assertEquals(failed, reduce(failed, deadline, Long.MAX_VALUE))
+        val withOldDeadline = pending.copy(service = ServiceState.ERROR)
+        assertEquals(withOldDeadline, reduce(withOldDeadline, deadline, Long.MAX_VALUE))
+    }
+
     @Test fun earlyOrWrongGenerationDeadlineCannotRequestStart() {
         val s = requestPending()
         val deadline = requireNotNull(s.pendingAtElapsed)

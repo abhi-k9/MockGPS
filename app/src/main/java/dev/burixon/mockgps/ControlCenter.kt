@@ -2,11 +2,6 @@ package dev.burixon.mockgps
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlarmManager
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -37,10 +32,6 @@ object ControlCenter {
     private var durableLastSequence = -1L
     private var lastStopElapsedNanos = -1L
     private var genuineFixObserved = false
-    private const val REQUEST_ID = 2001
-    private const val NOTIFICATION_ID = 2002
-    private const val CHANNEL = "automation_requests"
-
     private fun checkThread() = check(Looper.myLooper() == Looper.getMainLooper())
     /** On first access in a process, recover saved settings and reconcile provider ownership before serving requests. */
     private fun ensure(context: Context): PolicySnapshot {
@@ -53,7 +44,7 @@ object ControlCenter {
         val recovered = Policy.reduce(loaded, PolicyEvent.Recover, SystemClock.elapsedRealtime())
         state = recovered
         val migrationSucceeded = runCatching { State.migrate(context) }.isSuccess
-        cancelPending(context)
+        RequestDelivery.cancel(context)
         // Framework test providers can outlive a killed app. Cleanup only this app's journal.
         val clean = MockLocationService.stopNow(context) && !State.legacyProviderStateUnverified(context)
         val reconciled = recovered.copy(service = if (clean && migrationSucceeded) ServiceState.STOPPED else ServiceState.ERROR,
@@ -71,10 +62,16 @@ object ControlCenter {
         if (notifying) return
         notifying = true
         try {
-            listeners.toList().forEach { it() }
+            // Rendering is best effort. A destroyed view or unavailable System UI must
+            // never interrupt the stop between policy invalidation and provider removal.
+            for (listener in listeners.toList()) {
+                try { listener() } catch (_: RuntimeException) { EventHistory.record("LISTENER_FAILED") }
+            }
             MockGpsWidgets.requestUpdate(context)
-            TileService.requestListeningState(context, ComponentName(context, ModeTileService::class.java))
-            TileService.requestListeningState(context, ComponentName(context, OverrideTileService::class.java))
+            for (tile in listOf(ModeTileService::class.java, OverrideTileService::class.java)) {
+                try { TileService.requestListeningState(context, ComponentName(context, tile)) }
+                catch (_: RuntimeException) { EventHistory.record("TILE_REFRESH_FAILED") }
+            }
         } finally { notifying = false }
     }
     /** A successful commit makes the new snapshot visible. Listeners can synchronously trigger another transition. */
@@ -88,11 +85,14 @@ object ControlCenter {
             state = s.copy(desired = false, service = ServiceState.ERROR,
                 providers = ProviderState.UNKNOWN, injection = InjectionState.UNKNOWN,
                 generation = s.generation + 1, pendingAtElapsed = null, temporary = null, sessionEndsAtElapsed = null, mode = OperatingMode.FORCE_REAL, result = "STORAGE_UNAVAILABLE")
-            cancelPending(context)
+            RequestDelivery.cancel(context)
             SessionDeadline.schedule(context, requireNotNull(state))
             if (!handlingStorageFailure) {
                 handlingStorageFailure = true
-                try { MockLocationService.stopNow(context) } finally { handlingStorageFailure = false }
+                try {
+                    MockLocationService.stopNow(context)
+                    MockLocationService.releaseTemporary()
+                } finally { handlingStorageFailure = false }
             }
             changed(context)
             return false
@@ -110,17 +110,18 @@ object ControlCenter {
         shortcutReview = null
         lastStopElapsedNanos = SystemClock.elapsedRealtimeNanos()
         genuineFixObserved = false
-        cancelPending(context)
-        val invalidated = save(context, next.copy(desired = false, sessionEndsAtElapsed =
-            next.sessionEndsAtElapsed.takeIf { next.desired || next.temporary != null })) // invalidate generation before any asynchronous service callback
+        RequestDelivery.cancel(context)
+        // Persist invalidation before cleanup. save() already forces a stop on failure.
+        // Never overwrite that error or a newer generation created by a listener.
+        val stopping = next.copy(desired = false, sessionEndsAtElapsed =
+            next.sessionEndsAtElapsed.takeIf { next.desired || next.temporary != null })
+        if (!save(context, stopping) || ensure(context).generation != next.generation) return false
         val clean = MockLocationService.stopNow(context) && !State.legacyProviderStateUnverified(context)
         val current = ensure(context)
-        val persisted = save(context, current.copy(service = if (clean) ServiceState.STOPPED else ServiceState.ERROR,
-            providers = if (clean) ProviderState.NONE else ProviderState.UNKNOWN,
-            injection = if (clean) InjectionState.NONE else InjectionState.UNKNOWN,
-            result = if (clean) next.result else "CLEANUP_UNCERTAIN"))
-        if (next.temporary == null && !next.desired) MockLocationService.releaseTemporary()
-        return invalidated && clean && persisted
+        if (current.generation != next.generation) return false
+        val persisted = save(context, current.afterCleanup(clean))
+        if (!clean || (next.temporary == null && !next.desired)) MockLocationService.releaseTemporary()
+        return clean && persisted
     }
     private fun readinessTransition(context: Context, previous: PolicySnapshot, next: PolicySnapshot) = PendingStart.transition(
         previous, next, persist = { save(context, it) }, persistAndStop = { stopAndReport(context, it) },
@@ -130,13 +131,9 @@ object ControlCenter {
         val s = ensure(context)
         stopAndReport(context, s.copy(mode = OperatingMode.FORCE_REAL, desired = false, generation = s.generation + 1,
             pendingAtElapsed = null, temporary = null, sessionEndsAtElapsed = null, result = "STOPPED"))
-        MockLocationService.releaseTemporary()
     }
     fun selectAuto(context: Context) {
-        val s = ensure(context)
-        sources = freshSources(context)
-        stopAndReport(context, s.copy(mode = OperatingMode.AUTO, desired = false, generation = s.generation + 1,
-            readiness = ReadinessState.UNKNOWN, pendingAtElapsed = null, temporary = null, sessionEndsAtElapsed = null, result = "RECONCILE_REQUIRED"))
+        resetReadiness(context, OperatingMode.AUTO)
     }
     fun setDelay(context: Context, seconds: Long) {
         val current = ensure(context)
@@ -156,11 +153,10 @@ object ControlCenter {
     }
     fun setIntegrationEnabled(context: Context, enabled: Boolean): Boolean {
         // A no-op must not reset replay protection for an unchanged credential.
-        val s = ensure(context)
+        ensure(context)
         if (AutomationAccess.isEnabled(context) == enabled) return true
         // Stop first: a failed credential write must not keep a previously active simulation running.
-        stopAndReport(context, s.copy(desired = false, generation = s.generation + 1, pendingAtElapsed = null,
-            readiness = ReadinessState.UNKNOWN, temporary = null, sessionEndsAtElapsed = null, result = "RECONCILE_REQUIRED"))
+        resetReadiness(context)
         try {
             AutomationAccess.setEnabled(context, enabled)
         } catch (_: RuntimeException) {
@@ -174,9 +170,7 @@ object ControlCenter {
     fun setUnattendedApproval(activity: Activity, enabled: Boolean): Boolean {
         val s = ensure(activity)
         if (s.unattendedApproval == enabled && AutomationSettings.unattendedEnabled(activity) == enabled) return true
-        sources = freshSources(activity)
-        stopAndReport(activity, s.copy(desired = false, generation = s.generation + 1, pendingAtElapsed = null,
-            readiness = ReadinessState.UNKNOWN, temporary = null, sessionEndsAtElapsed = null, result = "RECONCILE_REQUIRED"))
+        if (!resetReadiness(activity) && enabled) return false
         try {
             AutomationShortcuts.invalidateAuthority(activity)
             AutomationSettings.setUnattendedEnabled(activity, enabled)
@@ -234,7 +228,7 @@ object ControlCenter {
         if (next != old && next.desired) begin(activity, next)
     }
     private fun begin(activity: Activity, next: PolicySnapshot) {
-        cancelPending(activity)
+        RequestDelivery.cancel(activity)
         // The only caller is an explicit visible Activity button; no broadcast/tile trampoline auto-start.
         if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) {
             save(activity, next.copy(desired = false, service = ServiceState.ERROR, result = "VISIBLE_CONFIRMATION_REQUIRED")); return
@@ -256,8 +250,9 @@ object ControlCenter {
             // startForegroundService creates a mandatory promotion obligation: Android can
             // crash the process if a safety event cancels it before onStartCommand arrives.
             // An ordinary visible start can be canceled without promoting a stale session.
-            activity.startService(Intent(activity, MockLocationService::class.java)
+            val started = activity.startService(Intent(activity, MockLocationService::class.java)
                 .putExtra(MockLocationService.EXTRA_GENERATION, next.generation))
+            if (started == null) serviceFailed(activity, next.generation, "SERVICE_UNAVAILABLE", false)
         } catch (_: SecurityException) {
             serviceFailed(activity, next.generation, "START_PERMISSION_DENIED", false)
         } catch (_: IllegalStateException) {
@@ -289,7 +284,7 @@ object ControlCenter {
     fun serviceFailed(context: Context, generation: Long, code: String, cleanupUncertain: Boolean) {
         val s = ensure(context)
         if (generation != s.generation) return
-        cancelPending(context)
+        RequestDelivery.cancel(context)
         val uncertain = cleanupUncertain || State.legacyProviderStateUnverified(context)
         save(context, s.copy(desired = false, service = ServiceState.ERROR,
             providers = if (uncertain) ProviderState.UNKNOWN else ProviderState.NONE,
@@ -313,15 +308,21 @@ object ControlCenter {
         clients = runCatching { IntegrationClients.all(context).filter { ClientScope.READINESS in it.scopes }
             .associate { it.id to ReadinessState.UNKNOWN } }.getOrDefault(mapOf("storage_unavailable" to ReadinessState.BLOCKED)))
 
-    fun clientsChanged(context: Context) {
+    /** Stop once under the old permissions. Even a failed write must refresh the set of voters. */
+    internal fun <T> changeClients(context: Context, change: () -> T): T {
         resetReadiness(context)
+        return try { change() } finally {
+            sources = freshSources(context)
+            changed(context)
+        }
     }
 
-    private fun resetReadiness(context: Context, keepStopped: Boolean = false): Boolean {
+
+    private fun resetReadiness(context: Context, mode: OperatingMode? = null): Boolean {
         val current = ensure(context)
         sources = freshSources(context)
         return stopAndReport(context, current.copy(
-            mode = if (keepStopped) OperatingMode.FORCE_REAL else current.mode,
+            mode = mode ?: current.mode,
             desired = false, generation = current.generation + 1, temporary = null, sessionEndsAtElapsed = null,
             pendingAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "RECONCILE_REQUIRED"
         ))
@@ -346,7 +347,7 @@ object ControlCenter {
         require(speedMetersPerSecond in 0.1..100.0)
         // Reload once at confirmation in case another window replaced the route while editing speed.
         val origin = requireNotNull(RoutePlayback.load(context)).points.first().point
-        check(resetReadiness(context, keepStopped = true))
+        check(resetReadiness(context, OperatingMode.FORCE_REAL))
         State.setLocation(context, origin.latitude, origin.longitude)
         RoutePlayback.enable(context, speedMetersPerSecond)
         changed(context)
@@ -391,18 +392,13 @@ object ControlCenter {
         }
         val consumed = if (client == null) s.copy(lastEventTime = maxOf(s.lastEventTime, request.eventTime), lastSequence = request.sequence) else s
         val persisted = when (command) {
-            AutomationCommand.STOP -> {
-                val ok = stopAndReport(context, consumed.copy(mode = OperatingMode.FORCE_REAL,
+            AutomationCommand.STOP -> stopAndReport(context, consumed.copy(mode = OperatingMode.FORCE_REAL, desired = false,
                     generation = s.generation + 1, pendingAtElapsed = null, temporary = null,
                     sessionEndsAtElapsed = null, result = "STOPPED"))
-                MockLocationService.releaseTemporary()
-                ok
-            }
             AutomationCommand.SELECT_PRESET -> {
                 sources = freshSources(context)
-                val ok = stopAndReport(context, consumed.copy(generation = s.generation + 1, temporary = null,
+                val ok = stopAndReport(context, consumed.copy(desired = false, generation = s.generation + 1, temporary = null,
                     pendingAtElapsed = null, sessionEndsAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "PRESET_SELECTED"))
-                MockLocationService.releaseTemporary()
                 if (!ok) false else try {
                     RoutePlayback.disable(context)
                     State.setLocation(context, requireNotNull(preset).point.latitude, preset.point.longitude)
@@ -472,19 +468,9 @@ object ControlCenter {
         val next = Policy.reduce(s, PolicyEvent.SourceReadiness(sources.readiness), now())
         readinessTransition(activity, s, next)
     }
-    private fun alarmIntent(context: Context, generation: Long = 0) = PendingIntent.getBroadcast(context, REQUEST_ID,
-        Intent(context, DelayReceiver::class.java).putExtra("generation", generation),
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-    private fun cancelPending(context: Context) {
-        context.getSystemService(AlarmManager::class.java).cancel(alarmIntent(context))
-        context.getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
-    }
     private fun schedule(context: Context, s: PolicySnapshot) {
-        try {
-            context.getSystemService(AlarmManager::class.java).set(AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                s.pendingAtElapsed!!, alarmIntent(context, s.generation))
-        } catch (_: RuntimeException) {
-            save(context, ensure(context).copy(pendingAtElapsed = null, service = ServiceState.ERROR, result = "SCHEDULING_FAILED"))
+        if (!RequestDelivery.schedule(context, s)) {
+            save(context, s.copy(pendingAtElapsed = null, service = ServiceState.ERROR, result = "SCHEDULING_FAILED"))
         }
     }
     fun deadline(context: Context, generation: Long) {
@@ -522,22 +508,11 @@ object ControlCenter {
     }
 
     private fun showConfirmation(context: Context, next: PolicySnapshot) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Automation requests", NotificationManager.IMPORTANCE_DEFAULT))
-        if (!manager.areNotificationsEnabled()) {
-            save(context, next.copy(result = "CONFIRMATION_REQUIRED_NOTIFICATIONS_BLOCKED")); return
-        }
-        val open = PendingIntent.getActivity(context, REQUEST_ID, Intent(context, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        try {
-            manager.notify(NOTIFICATION_ID, Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_mock_location).setContentTitle("Simulation requested")
-                .setContentText("Open MockGPS to review readiness state and confirm.")
-                .setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build())
-        } catch (_: SecurityException) {
+        if (ensure(context) == next && !RequestDelivery.showConfirmation(context)) {
             save(context, next.copy(result = "CONFIRMATION_REQUIRED_NOTIFICATIONS_BLOCKED"))
         }
     }
+
     fun startOverride(activity: Activity, kind: OverrideKind, minutes: Int): Boolean {
         if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) return false
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return false
@@ -587,7 +562,7 @@ object ControlCenter {
         }
         val next = OverridePolicy.finish(s, id, elapsed)
         EventHistory.record("OVERRIDE_ENDED")
-        if (!stopAndReport(context, next)) { MockLocationService.releaseTemporary(); return }
+        if (!stopAndReport(context, next)) return
         val committed = ensure(context)
         if (committed.generation != next.generation || committed.temporary != null || committed.service == ServiceState.ERROR) {
             MockLocationService.releaseTemporary()

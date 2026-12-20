@@ -464,21 +464,18 @@ class ReadinessSafetyInstrumentationTest {
         main {
             ControlCenter.setIntegrationEnabled(context, false)
             val scopes = setOf(ClientScope.STATUS, ClientScope.READINESS)
-            val first = IntegrationClients.add(context, "First test source", scopes)
-            val second = IntegrationClients.add(context, "Second test source", scopes)
-            ControlCenter.clientsChanged(context)
+            val first = ControlCenter.changeClients(context) { IntegrationClients.add(context, "First test source", scopes) }
+            val second = ControlCenter.changeClients(context) { IntegrationClients.add(context, "Second test source", scopes) }
             fun input(token: String, command: String, sequence: Long) = ExternalRequest(3, token, command, System.currentTimeMillis(), sequence)
             assertTrue(ControlCenter.external(context, input(first.token, "unknown", 20)).accepted)
             assertTrue(ControlCenter.external(context, input(second.token, "unknown", 1)).accepted)
             assertEquals("REPLAYED_EVENT", ControlCenter.external(context, input(first.token, "pause", 19)).code)
             assertEquals("SCOPE_DENIED", ControlCenter.external(context, input(second.token, "stop", 2)).code)
             assertEquals(20L, IntegrationClients.all(context).first { it.id == first.id }.lastSequence)
-            IntegrationClients.remove(context, first.id)
-            ControlCenter.clientsChanged(context)
+            ControlCenter.changeClients(context) { IntegrationClients.remove(context, first.id) }
             assertFalse(ControlCenter.external(context, input(first.token, "status", 0)).accepted)
             assertTrue(ControlCenter.external(context, input(second.token, "status", 0)).accepted)
-            IntegrationClients.remove(context, second.id)
-            ControlCenter.clientsChanged(context)
+            ControlCenter.changeClients(context) { IntegrationClients.remove(context, second.id) }
         }
     }
 
@@ -492,10 +489,11 @@ class ReadinessSafetyInstrumentationTest {
             ControlCenter.setShortcutsEnabled(context, false)
             ControlCenter.setIntegrationEnabled(context, false)
             ControlCenter.forceReal(context)
-            IntegrationClients.all(context).forEach { IntegrationClients.remove(context, it.id) }
+            ControlCenter.changeClients(context) {
+                IntegrationClients.all(context).forEach { IntegrationClients.remove(context, it.id) }
+            }
             RoutePlayback.clear(context)
             AutomationSettings.setMaxSessionMinutes(context, 0)
-            ControlCenter.clientsChanged(context)
             context.getSharedPreferences("mock_configuration", Context.MODE_PRIVATE).edit()
                 .putBoolean("legacy_unverified", false).commit().also { assertTrue(it) }
             State.setLocation(context, 0.01, 0.01) // Synthetic test point, never a genuine fix.

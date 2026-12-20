@@ -9,6 +9,18 @@ class TemporaryOverrideTest {
         service = ServiceState.INJECTING, providers = ProviderState.READY, injection = InjectionState.CONFIRMED,
         readiness = ReadinessState.READY, unattendedApproval = true, delaySeconds = 5)
 
+    @Test fun cleanupFailureCancelsBothTimersAndDropsRestorationAuthority() {
+        val timed = OverridePolicy.start(active().copy(sessionEndsAtElapsed = 90_000L),
+            OverrideKind.STOP, 60_000, 0)
+        val failed = timed.afterCleanup(false)
+        assertFalse(failed.desired)
+        assertNull(failed.temporary)
+        assertNull(failed.nextSessionDeadline)
+        assertEquals("CLEANUP_UNCERTAIN", failed.result)
+        assertEquals(failed, OverridePolicy.finish(failed, timed.temporary!!.id, 100_000))
+        assertEquals(timed.temporary, timed.afterCleanup(true).temporary)
+    }
+
     @Test fun stopResumesThePreviouslyActivePolicy() {
         val stopped = OverridePolicy.start(active(), OverrideKind.STOP, 60_000, 1000)
         assertFalse(stopped.desired)

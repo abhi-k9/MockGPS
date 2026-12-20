@@ -35,6 +35,16 @@ data class PolicySnapshot(
         get() = if (sessionLimitFirst) sessionEndsAtElapsed else temporary?.endsAtElapsed
 
     val needsConfirmation: Boolean get() = result.startsWith("CONFIRMATION_REQUIRED")
+    /** A failed stop cannot leave a runnable alarm or restore a timer's old simulation later. */
+    fun afterCleanup(clean: Boolean): PolicySnapshot = if (clean) {
+        copy(desired = false, service = ServiceState.STOPPED, providers = ProviderState.NONE,
+            injection = InjectionState.NONE)
+    } else {
+        copy(desired = false, service = ServiceState.ERROR, providers = ProviderState.UNKNOWN,
+            injection = InjectionState.UNKNOWN, result = "CLEANUP_UNCERTAIN", pendingAtElapsed = null,
+            temporary = null, sessionEndsAtElapsed = null)
+    }
+
     fun displayStatus(): String = when {
         result == "TIMER_INTERRUPTED" -> "Timer interrupted; Keep stopped selected"
         result == "CLEANUP_UNCERTAIN" -> "Cleanup uncertain — open app for recovery"
@@ -100,7 +110,8 @@ object Policy {
         is PolicyEvent.SourceReadiness -> readiness(s.copy(readiness = e.state), s, e.state, nowElapsed)
         is PolicyEvent.Deadline -> if (
             e.generation == s.generation && s.mode == OperatingMode.AUTO &&
-            s.readiness == ReadinessState.READY && s.pendingAtElapsed != null && nowElapsed >= s.pendingAtElapsed
+            s.readiness == ReadinessState.READY && s.service != ServiceState.ERROR &&
+            s.pendingAtElapsed != null && nowElapsed >= s.pendingAtElapsed
         ) {
             if (s.unattendedApproval) s.copy(pendingAtElapsed = null, desired = true,
                 service = ServiceState.STARTING, result = "STARTING")

@@ -111,11 +111,10 @@ internal class FeaturePanels(
                         message(activity.getString(R.string.client_limit, IntegrationClients.CAPACITY))
                         return@guarded
                     }
-                    // Stop under the old set of clients first, then rebuild readiness with the new client included.
-                    ControlCenter.clientsChanged(activity)
-                    val value = IntegrationClients.add(activity, label, selected)
-                    ControlCenter.clientsChanged(activity)
-                    dialog.dismiss(); client(value)
+                    val value = ControlCenter.changeClients(activity) {
+                    IntegrationClients.add(activity, label, selected)
+                }
+                dialog.dismiss(); client(value)
                 }
             }
         }
@@ -134,9 +133,7 @@ internal class FeaturePanels(
                 } else MaterialAlertDialogBuilder(activity).setTitle(R.string.revoke_credential)
                     .setMessage(R.string.revoke_client_confirmation)
                     .setPositiveButton(R.string.revoke_short) { _, _ -> guarded {
-                        ControlCenter.clientsChanged(activity)
-                        IntegrationClients.remove(activity, value.id)
-                        ControlCenter.clientsChanged(activity)
+                        ControlCenter.changeClients(activity) { IntegrationClients.remove(activity, value.id) }
                     } }.setNegativeButton(android.R.string.cancel, null).show()
             }.show()
     }

@@ -55,8 +55,7 @@ class MockLocationService : Service() {
             if (isAutomationArmed()) return true
             if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) return false
             return try {
-                activity.startService(Intent(activity, MockLocationService::class.java).setAction(ACTION_ARM))
-                true
+                activity.startService(Intent(activity, MockLocationService::class.java).setAction(ACTION_ARM)) != null
             } catch (_: SecurityException) {
                 false
             } catch (_: IllegalStateException) {
@@ -66,11 +65,11 @@ class MockLocationService : Service() {
 
         fun armTemporary(activity: Activity): Boolean {
             checkThread()
-            if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus() ||
-                ControlCenter.snapshot(activity).temporary == null) return false
+            if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) return false
+            val timer = ControlCenter.snapshot(activity).temporary ?: return false
             return try {
-                activity.startService(Intent(activity, MockLocationService::class.java).setAction(ACTION_TEMPORARY))
-                true
+                activity.startService(Intent(activity, MockLocationService::class.java)
+                    .setAction(ACTION_TEMPORARY).putExtra(EXTRA_GENERATION, timer.id)) != null
             } catch (_: RuntimeException) { false }
         }
 
@@ -213,7 +212,8 @@ class MockLocationService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_TEMPORARY) {
             val s = ControlCenter.snapshot(this)
-            if (s.temporary != null) {
+            // A previous timer's queued start cannot admit its replacement.
+            if (s.temporary?.id == intent.getLongExtra(EXTRA_GENERATION, -1L)) {
                 stopping = false
                 lastCleanup = null
                 live = this
@@ -222,7 +222,7 @@ class MockLocationService : Service() {
                     if (AutomationSettings.unattendedEnabled(this)) armed = true
                     ControlCenter.temporarySessionReady(this)
                 }
-            } else if (generation < 0) shutdown(report = true)
+            } else if (s.temporary == null && generation < 0) shutdown(report = true)
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_ARM) {
@@ -417,7 +417,7 @@ class MockLocationService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val stop = PendingIntent.getBroadcast(
-            this, 1001, Intent(this, AutomationStopReceiver::class.java).setAction("dev.abhik.mockgps.FORCE_REAL"),
+            this, 1001, Intent(this, AutomationStopReceiver::class.java).setAction(AutomationStopReceiver.ACTION),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val state = ControlCenter.snapshot(this)

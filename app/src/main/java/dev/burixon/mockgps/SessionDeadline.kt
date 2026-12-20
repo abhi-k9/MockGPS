@@ -14,8 +14,9 @@ import dev.burixon.mockgps.core.PolicySnapshot
 /** The persisted policy is authoritative; every callback rechecks its current elapsed deadline. */
 internal object SessionDeadline {
     private val handler = Handler(Looper.getMainLooper())
-    fun precise(context: Context): Boolean = Build.VERSION.SDK_INT < 31 ||
-        context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    fun precise(context: Context): Boolean = try {
+        Build.VERSION.SDK_INT < 31 || context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    } catch (_: RuntimeException) { false }
     private var scheduled: Long? = null
     private var exactAllowed: Boolean? = null
     fun schedule(context: Context, state: PolicySnapshot) {
