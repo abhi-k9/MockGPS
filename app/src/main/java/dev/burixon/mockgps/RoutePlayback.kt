@@ -11,16 +11,23 @@ import java.io.InputStream
 /** Bounded local route data; file names, GPX metadata and content URIs are not retained. */
 internal object RoutePlayback {
     private fun prefs(context: Context) = context.getSharedPreferences("route_playback", Context.MODE_PRIVATE)
-    fun enabled(context: Context) = prefs(context).getBoolean("enabled", false)
+    // An unreadable switch must go through load() and fail before injection. Silently
+    // selecting the last fixed point would simulate a different location.
+    fun enabled(context: Context) = readPreference(true) { prefs(context).getBoolean("enabled", false) }
+
     fun load(context: Context): RoutePlan? = readStoredJson {
-        val values = JSONArray(prefs(context).getString("points", "[]"))
-        if (values.length() == 0) return@readStoredJson null
-        require(values.length() <= 2000)
+        val stored = prefs(context)
+        val active = stored.getBoolean("enabled", false)
+        val values = JSONArray(stored.getString("points", "[]"))
+        if (!active && values.length() == 0) return@readStoredJson null
+        require(values.length() in 2..RoutePlan.MAX_POINTS)
         val points = (0 until values.length()).map {
             val point = values.getJSONArray(it)
-            RoutePoint(Coordinates(point.getDouble(0), point.getDouble(1)), point.getDouble(2))
+            require(point.length() == 3)
+            fun number(index: Int) = (point.get(index) as Number).toDouble()
+            RoutePoint(Coordinates(number(0), number(1)), number(2))
         }
-        RoutePlan(points, prefs(context).getFloat("speed", 1.4f).toDouble())
+        RoutePlan(points, stored.getFloat("speed", 1.4f).toDouble())
     }
     /** Build the preference payload on the import worker. Only the final write runs on the main thread. */
     class Import(stream: InputStream) {

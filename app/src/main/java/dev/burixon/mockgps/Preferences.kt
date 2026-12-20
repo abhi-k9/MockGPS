@@ -14,3 +14,7 @@ internal inline fun SharedPreferences.commitChanges(
     editor.changes()
     check(editor.commit()) { failureMessage }
 }
+
+/** Missing keys use the getter's default. An incompatible stored type can require a safer value. */
+internal inline fun <T> readPreference(onTypeMismatch: T, read: () -> T): T =
+    try { read() } catch (_: ClassCastException) { onTypeMismatch }

@@ -150,6 +150,44 @@ class BoundaryInstrumentationTest {
     }
 
     @Test
+    fun policyCorruptionCannotReopenConsumedCounters() {
+        val prefs = preferences("control_policy")
+        restoring(prefs) {
+            check(prefs.edit().clear().putString("delay", "bad").putLong("last_sequence", 20).commit())
+            val store = PolicyStore(context)
+            assertEquals(20L, store.load().lastSequence)
+            check(prefs.edit().putString("last_sequence", "20").commit())
+            val recovered = store.load()
+            assertEquals(Long.MAX_VALUE, recovered.lastSequence)
+            store.save(recovered)
+            assertEquals(Long.MAX_VALUE, store.load().lastSequence)
+        }
+    }
+
+    @Test
+    fun unreadableGrantsStayDisabledAndRouteSelectionRequiresRepair() {
+        val settings = preferences("automation_settings")
+        val access = preferences("automation_access")
+        val route = preferences("route_playback")
+        restoring(settings, access, route) {
+            check(settings.edit().putString("default_preset_access", "true")
+                .putString("unattended_enabled", "true").putString("approval_changed_at", "0").commit())
+            check(access.edit().putString("enabled", "true").commit())
+            assertFalse(AutomationSettings.defaultPresetAccess(context))
+            assertFalse(AutomationSettings.unattendedEnabled(context))
+            assertEquals(Long.MAX_VALUE, AutomationSettings.approvalChangedAt(context))
+            assertFalse(AutomationAccess.isEnabled(context))
+            check(route.edit().clear().putString("enabled", "true").commit())
+            assertTrue(RoutePlayback.enabled(context))
+            assertThrows(RuntimeException::class.java) { RoutePlayback.load(context) }
+            check(route.edit().putBoolean("enabled", true).commit())
+            assertThrows(RuntimeException::class.java) { RoutePlayback.load(context) }
+            RoutePlayback.disable(context)
+            assertNull(RoutePlayback.load(context))
+        }
+    }
+
+    @Test
     fun privateCapabilityIsOptInAndRotationInvalidatesPreviousCredential() {
         val prefs = preferences("automation_access")
         restoring(prefs) {

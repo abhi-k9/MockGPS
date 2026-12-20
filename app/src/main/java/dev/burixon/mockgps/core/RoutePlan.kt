@@ -16,11 +16,12 @@ data class RouteFrame(val point: Coordinates, val altitude: Double, val speed: F
 
 /** Constant-speed great-circle playback with monotonic progress and no looping or teleport on completion. */
 class RoutePlan(points: List<RoutePoint>, val speedMetersPerSecond: Double) {
+    companion object { const val MAX_POINTS = 2_000 }
     val points: List<RoutePoint> = points.toList()
     private val cumulative = DoubleArray(this.points.size)
     val distanceMeters: Double get() = cumulative.last()
     init {
-        require(points.size in 2..2000 && speedMetersPerSecond.isFinite() && speedMetersPerSecond in 0.1..100.0)
+        require(points.size in 2..MAX_POINTS && speedMetersPerSecond.isFinite() && speedMetersPerSecond in 0.1..100.0)
         require(points.all { it.point.valid && it.altitude.isFinite() && it.altitude in -12_000.0..100_000.0 })
         for (index in 1 until points.size) cumulative[index] = cumulative[index - 1] + distance(points[index - 1].point, points[index].point)
         require(distanceMeters in 1.0..20_000_000.0)
@@ -143,7 +144,7 @@ object GpxRoute {
                 }
                 if (element == "trkseg" || element == "rte") require(++paths == 1)
                 if (element == "trkpt" || element == "rtept") {
-                    require(points.size < 2000 && current == null)
+                    require(points.size < RoutePlan.MAX_POINTS && current == null)
                     current = Coordinates(number(attributes.getValue("lat")), number(attributes.getValue("lon"))).also { require(it.valid) }
                     altitude = 0.0
                 }
@@ -166,7 +167,10 @@ object GpxRoute {
         val reader = factory.newSAXParser().xmlReader
         // Implementations differ on Android; the lexical ban and rejecting resolver also apply.
         listOf("http://xml.org/sax/features/external-general-entities", "http://xml.org/sax/features/external-parameter-entities",
-            "http://apache.org/xml/features/nonvalidating/load-external-dtd").forEach { feature -> runCatching { reader.setFeature(feature, false) } }
+            "http://apache.org/xml/features/nonvalidating/load-external-dtd").forEach { feature ->
+            try { reader.setFeature(feature, false) }
+            catch (_: SAXException) { /* Optional on Android. The resolver below still refuses every external entity. */ }
+        }
         reader.entityResolver = handler; reader.contentHandler = handler; reader.errorHandler = handler
         reader.parse(InputSource(StringReader(text)))
         RoutePlan(points, 1.0) // Validate the whole route before it can enter storage.

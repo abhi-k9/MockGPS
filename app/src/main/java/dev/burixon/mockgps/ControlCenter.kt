@@ -37,7 +37,7 @@ object ControlCenter {
     private fun ensure(context: Context): PolicySnapshot {
         checkThread()
         state?.let { return it }
-        val loaded = runCatching { PolicyStore(context).load() }.getOrDefault(PolicySnapshot())
+        val loaded = runCatching { PolicyStore(context).load() }.getOrDefault(PolicySnapshot(lastSequence = Long.MAX_VALUE))
             .copy(unattendedApproval = AutomationSettings.unattendedEnabled(context))
         sources = freshSources(context)
         durableLastSequence = loaded.lastSequence
@@ -57,7 +57,7 @@ object ControlCenter {
     fun snapshot(context: Context): PolicySnapshot = ensure(context)
     fun addListener(listener: () -> Unit) { checkThread(); listeners.add(listener) }
     fun removeListener(listener: () -> Unit) { checkThread(); listeners.remove(listener) }
-    fun changed(context: Context) {
+    private fun changed(context: Context) {
         ensure(context)
         if (notifying) return
         notifying = true
@@ -101,7 +101,8 @@ object ControlCenter {
         durableLastSequence = s.lastSequence
         SessionDeadline.schedule(context, s)
         if (previous?.result != s.result) EventHistory.record("STATE_${s.result}")
-        runCatching { AutomationAlerts.onTransition(context, previous, s) }
+        try { AutomationAlerts.onTransition(context, previous, s) }
+        catch (_: RuntimeException) { EventHistory.record("ALERT_FAILED") }
         changed(context)
         return true
     }
@@ -176,7 +177,8 @@ object ControlCenter {
             AutomationSettings.setUnattendedEnabled(activity, enabled)
         } catch (_: RuntimeException) {
             // Fail closed even if a preference commit changed memory before failing.
-            runCatching { AutomationSettings.setUnattendedEnabled(activity, false) }
+            try { AutomationSettings.setUnattendedEnabled(activity, false) }
+            catch (_: RuntimeException) { EventHistory.record("APPROVAL_RESET_FAILED") }
             save(activity, ensure(activity).copy(unattendedApproval = false, desired = false,
                 service = ServiceState.ERROR, result = "APPROVAL_STORAGE_FAILED"))
             MockLocationService.stopNow(activity)
@@ -317,7 +319,6 @@ object ControlCenter {
         }
     }
 
-
     private fun resetReadiness(context: Context, mode: OperatingMode? = null): Boolean {
         val current = ensure(context)
         sources = freshSources(context)
@@ -338,6 +339,7 @@ object ControlCenter {
         return try {
             RoutePlayback.disable(context)
             State.setLocation(context, latitude, longitude)
+            changed(context)
             true
         } catch (_: RuntimeException) { forceReal(context); false }
     }
@@ -402,6 +404,7 @@ object ControlCenter {
                 if (!ok) false else try {
                     RoutePlayback.disable(context)
                     State.setLocation(context, requireNotNull(preset).point.latitude, preset.point.longitude)
+                    changed(context)
                     true
                 } catch (_: RuntimeException) { forceReal(context); false }
             }

@@ -131,8 +131,7 @@ class MainActivity : AppCompatActivity() {
             val lon = State.getLon(this) ?: return@setOnClickListener
             // Copy a plain decimal so even tiny coordinates round-trip in the editor.
             val point = listOf(lat, lon).joinToString(", ") { it.toBigDecimal().toPlainString() }
-            copySensitive(getString(R.string.selected_location), point)
-            toast(R.string.coordinates_copied)
+            if (SensitiveClipboard.copy(this, getString(R.string.selected_location), point)) toast(R.string.coordinates_copied)
         }
         findViewById<View>(R.id.setupButton).setOnClickListener { setupPrerequisites() }
         findViewById<View>(R.id.autoButton).setOnClickListener {
@@ -238,7 +237,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.forceRealButton).isChecked = state.mode == OperatingMode.FORCE_REAL
         findViewById<View>(R.id.confirmPendingButton).isVisible = state.needsConfirmation
         findViewById<View>(R.id.reviewShortcutButton).isVisible = reviewPending
-        val integrationEnabled = State.isBroadcastEnabled(this)
+        val integrationEnabled = AutomationAccess.isEnabled(this)
         bindSwitch(broadcastSwitch, integrationEnabled) { ControlCenter.setIntegrationEnabled(this, it); render() }
         findViewById<View>(R.id.showTokenButton).isEnabled = integrationEnabled
         findViewById<View>(R.id.revokeTokenButton).isEnabled = integrationEnabled
@@ -274,7 +273,10 @@ class MainActivity : AppCompatActivity() {
             if (routeEnabled) R.string.route_origin else R.string.selected_location
         )
         driftSwitch.isEnabled = !routeEnabled
-        bindSwitch(driftSwitch, State.isDrifting(this)) { State.setDrifting(this, it) }
+        bindSwitch(driftSwitch, State.isDrifting(this)) { enabled ->
+            try { State.setDrifting(this, enabled) }
+            catch (_: RuntimeException) { toast(R.string.local_storage_unavailable); render() }
+        }
         findViewById<Button>(R.id.delayButton).text = resources.getQuantityString(R.plurals.delay_seconds, state.delaySeconds.toInt(), state.delaySeconds)
         toggle.isEnabled = running || (state.temporary == null && state.mode != OperatingMode.FORCE_REAL && state.readiness != ReadinessState.BLOCKED)
         toggle.setText(when {
@@ -436,19 +438,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showCredential() {
-        if (!State.isBroadcastEnabled(this)) { toast(R.string.enable_integration_first); return }
+        if (!AutomationAccess.isEnabled(this)) { toast(R.string.enable_integration_first); return }
         val token = AutomationAccess.token(this) ?: run { toast(R.string.credential_unavailable); return }
         val dialog = MaterialAlertDialogBuilder(this).setTitle(R.string.automation_credential)
             .setMessage(getString(R.string.credential_warning, token))
             .setPositiveButton(R.string.copy_credential) { _, _ ->
-                copySensitive(getString(R.string.automation_credential), token)
-                toast(R.string.credential_copied)
+                if (SensitiveClipboard.copy(this, getString(R.string.automation_credential), token)) toast(R.string.credential_copied)
             }.setNegativeButton(android.R.string.cancel, null).create()
         dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         dialog.show()
     }
-
-    private fun copySensitive(label: String, value: String) = SensitiveClipboard.copy(this, label, value)
 
     private fun showDelayDialog() {
         val input = EditText(this).apply {
@@ -472,7 +471,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupPrerequisites() {
         if (!hasLocationPermission()) {
             val preferences = getSharedPreferences("ui_setup", MODE_PRIVATE)
-            if (preferences.getBoolean("location_requested", false) &&
+            if (readPreference(false) { preferences.getBoolean("location_requested", false) } &&
                 !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
                 return
@@ -540,24 +539,32 @@ class MainActivity : AppCompatActivity() {
         AutomationShortcuts.publish(this) { success ->
             if (!success && resumed && AutomationShortcuts.enabled(this)) toast(R.string.shortcut_refresh_failed)
         }
-        if (hasWindowFocus()) {
-            applyPendingUnattendedChoice()
-            pendingShortcutReview?.let { pendingShortcutReview = null; ControlCenter.reviewShortcutRequest(this, it) }
-            ControlCenter.armUnattendedIfEnabled(this)
-        }
+        if (hasWindowFocus()) onFocused()
         render()
     }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus && resumed) {
-            applyPendingUnattendedChoice()
-            pendingShortcutReview?.let { pendingShortcutReview = null; ControlCenter.reviewShortcutRequest(this, it) }
-            ControlCenter.armUnattendedIfEnabled(this)
+            onFocused()
             render()
         }
     }
+
+    private fun onFocused() {
+        applyPendingUnattendedChoice()
+        pendingShortcutReview?.let { request ->
+            pendingShortcutReview = null
+            ControlCenter.reviewShortcutRequest(this, request)
+        }
+        ControlCenter.armUnattendedIfEnabled(this)
+    }
+
     override fun onPause() {
         resumed = false
+        // Dismissing a dialog may race with leaving the app. Never replay an approval on a later visit.
+        pendingShortcutReview = null
+        if (pendingUnattendedChoice == true) pendingUnattendedChoice = null
         statusHandler.removeCallbacks(statusTick)
         ControlCenter.removeListener(controlListener)
         stopLocationUpdates()
@@ -568,6 +575,6 @@ class MainActivity : AppCompatActivity() {
     }
     override fun onStop() { locationMap.view.onStop(); super.onStop() }
     override fun onSaveInstanceState(outState: Bundle) { locationMap.view.onSaveInstanceState(outState); super.onSaveInstanceState(outState) }
-    override fun onDestroy() { routePanel.close(); ControlCenter.removeListener(controlListener); stopLocationUpdates(); locationMap.view.onDestroy(); super.onDestroy() }
+    override fun onDestroy() { routePanel.close(); ControlCenter.removeListener(controlListener); stopLocationUpdates(); locationMap.destroy(); super.onDestroy() }
     override fun onLowMemory() { super.onLowMemory(); locationMap.view.onLowMemory() }
 }

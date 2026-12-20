@@ -43,14 +43,15 @@ object AutomationAlerts {
         val mode = if (error) {
             if (!AutomationSettings.errorAlerts(context)) return
             AlertMode.NOTIFICATION
-        } else runCatching { AutomationSettings.alertMode(context) }.getOrDefault(AlertMode.TOAST)
+        } else AutomationSettings.alertMode(context)
         val channel = if (error) ERROR_CHANNEL else CHANNEL
         val id = if (error) 2004 else NOTIFICATION_ID
         if (mode == AlertMode.TOAST || mode == AlertMode.BOTH) {
-            runCatching { Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show() }
+            try { Toast.makeText(context.applicationContext, message, Toast.LENGTH_LONG).show() }
+            catch (_: RuntimeException) { EventHistory.record("TOAST_FAILED") }
         }
         if (mode == AlertMode.NOTIFICATION || mode == AlertMode.BOTH) {
-            runCatching {
+            try {
                 val manager = context.getSystemService(NotificationManager::class.java)
                 manager.createNotificationChannel(NotificationChannel(
                     channel, if (error) "Action needed" else context.getString(R.string.change_alerts_channel),
@@ -69,7 +70,7 @@ object AutomationAlerts {
                     .setAutoCancel(true)
                     .apply { if (!error) setTimeoutAfter(15_000) }
                     .build())
-            }
+            } catch (_: RuntimeException) { EventHistory.record("NOTIFICATION_FAILED") }
         }
     }
 }

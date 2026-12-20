@@ -14,8 +14,8 @@ object State {
             if (legacy.all.isNotEmpty()) legacy.commitChanges { clear() }
             return
         }
-        val lat = legacy.getString("lat", null)?.toDoubleOrNull()
-        val lon = legacy.getString("lon", null)?.toDoubleOrNull()
+        val lat = readPreference(null) { legacy.getString("lat", null) }?.toDoubleOrNull()
+        val lon = readPreference(null) { legacy.getString("lon", null) }?.toDoubleOrNull()
         p.commitChanges {
             putBoolean("migrated", true)
             putBoolean("legacy_unverified", legacy.all.isNotEmpty())
@@ -27,7 +27,7 @@ object State {
         }
         legacy.commitChanges { clear() } // clear genuine coordinates, open-control and boot flags
     }
-    fun legacyProviderStateUnverified(context: Context): Boolean = prefs(context).getBoolean("legacy_unverified", false)
+    fun legacyProviderStateUnverified(context: Context): Boolean = readPreference(true) { prefs(context).getBoolean("legacy_unverified", false) }
     fun clearLegacyUncertainty(context: Context) {
         prefs(context).commitChanges { putBoolean("legacy_unverified", false) }
     }
@@ -37,16 +37,13 @@ object State {
             putString("lat", lat.toString())
             putString("lon", lon.toString())
         }
-        ControlCenter.changed(context)
     }
-    fun getLat(context: Context): Double? = prefs(context).getString("lat", null)?.toDoubleOrNull()?.takeIf(::validLat)
-    fun getLon(context: Context): Double? = prefs(context).getString("lon", null)?.toDoubleOrNull()?.takeIf(::validLon)
-    fun isBroadcastEnabled(context: Context): Boolean = AutomationAccess.isEnabled(context)
+    fun getLat(context: Context): Double? = readPreference(null) { prefs(context).getString("lat", null) }?.toDoubleOrNull()?.takeIf(::validLat)
+    fun getLon(context: Context): Double? = readPreference(null) { prefs(context).getString("lon", null) }?.toDoubleOrNull()?.takeIf(::validLon)
     fun setDrifting(context: Context, enabled: Boolean) {
         prefs(context).commitChanges { putBoolean("drifting", enabled) }
-        ControlCenter.changed(context)
     }
-    fun isDrifting(context: Context): Boolean = prefs(context).getBoolean("drifting", false)
+    fun isDrifting(context: Context): Boolean = readPreference(false) { prefs(context).getBoolean("drifting", false) }
     fun validLat(value: Double): Boolean = value.isFinite() && value in -90.0..90.0
     fun validLon(value: Double): Boolean = value.isFinite() && value in -180.0..180.0
 }

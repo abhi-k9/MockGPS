@@ -10,12 +10,17 @@ internal class PolicyStore(context: Context) {
     fun load(): PolicySnapshot {
         val mode = runCatching { OperatingMode.valueOf(prefs.getString("mode", "FORCE_REAL")!!) }
             .getOrDefault(OperatingMode.FORCE_REAL)
-        val interrupted = prefs.getBoolean("temporary_active", false)
+        val interrupted = readPreference(true) { prefs.getBoolean("temporary_active", false) }
+        // Never reset replay protection because an unrelated preference became unreadable.
+        // An invalid counter blocks existing grants until the user rotates the credential.
+        val sequence = readPreference(Long.MAX_VALUE) { prefs.getLong("last_sequence", -1) }
+        val event = readPreference(Long.MAX_VALUE) { prefs.getLong("last_event", -1) }
         return PolicySnapshot(mode = if (interrupted) OperatingMode.FORCE_REAL else mode,
-            result = if (interrupted) "TIMER_INTERRUPTED" else "RECOVERY_REQUIRED", generation = prefs.getLong("generation", 0),
-            lastEventTime = prefs.getLong("last_event", -1),
-            lastSequence = prefs.getLong("last_sequence", -1),
-            delaySeconds = prefs.getLong("delay", 120).coerceIn(0, 86400))
+            result = if (interrupted) "TIMER_INTERRUPTED" else "RECOVERY_REQUIRED",
+            generation = readPreference(0L) { prefs.getLong("generation", 0) },
+            lastEventTime = event.takeIf { it >= -1 } ?: Long.MAX_VALUE,
+            lastSequence = sequence.takeIf { it >= -1 } ?: Long.MAX_VALUE,
+            delaySeconds = readPreference(120L) { prefs.getLong("delay", 120) }.coerceIn(0, 86400))
     }
     fun save(s: PolicySnapshot) {
         prefs.commitChanges("Policy storage unavailable") {

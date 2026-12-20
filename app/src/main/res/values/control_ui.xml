@@ -15,6 +15,7 @@
     <string name="automation_credential">Automation credential</string>
     <string name="credential_warning">This credential authorizes intent automation. Anyone with it can send commands while the integration is enabled. Keep backups private and revoke the credential if shared.\n\n%s</string>
     <string name="copy_credential">Copy credential</string>
+    <string name="copy_failed">Could not copy to the clipboard.</string>
     <string name="credential_copied">Credential copied. Keep automation backups private and clear the clipboard after setup.</string>
     <string name="integration_revoked">Credential revoked and intent automation disabled.</string>
     <string name="enable_integration_first">Enable intent automation before revealing a credential.</string>

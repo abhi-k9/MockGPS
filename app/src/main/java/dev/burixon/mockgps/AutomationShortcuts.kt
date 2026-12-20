@@ -72,7 +72,7 @@ object AutomationShortcuts {
     }
 
     fun enabled(context: Context): Boolean =
-        !consentWriteFailed && prefs(context).getBoolean("enabled", false)
+        !consentWriteFailed && readPreference(false) { prefs(context).getBoolean("enabled", false) }
 
     @MainThread
     internal fun setEnabled(context: Context, value: Boolean) {

@@ -42,7 +42,7 @@ internal object MockGpsWidgets {
         handler.post {
             queued = false
             // Launcher failures must never interrupt persistence or provider cleanup.
-            runCatching { update(app) }
+            updateSafely(app)
         }
     }
 
@@ -50,7 +50,12 @@ internal object MockGpsWidgets {
     fun updateNow(context: Context) {
         handler.removeCallbacksAndMessages(null)
         queued = false
-        runCatching { update(context.applicationContext) }
+        updateSafely(context.applicationContext)
+    }
+
+    private fun updateSafely(context: Context) {
+        try { update(context) }
+        catch (_: RuntimeException) { EventHistory.record("WIDGET_REFRESH_FAILED") }
     }
 
     private fun update(context: Context) {
@@ -124,7 +129,8 @@ internal object MockGpsWidgets {
                 setAdjustment(R.id.widgetReduce, extend = false)
                 setAdjustment(R.id.widgetExtend, extend = true)
             }
-            runCatching { manager.updateAppWidget(ids, views) }
+            try { manager.updateAppWidget(ids, views) }
+            catch (_: RuntimeException) { EventHistory.record("WIDGET_UPDATE_FAILED") }
         }
     }
 }

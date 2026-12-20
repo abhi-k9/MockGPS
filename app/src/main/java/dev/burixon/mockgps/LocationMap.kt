@@ -26,6 +26,7 @@ internal class LocationMap(
     private val ready: (Boolean) -> Unit,
 ) {
     private val preferences = activity.getSharedPreferences("map_camera", android.content.Context.MODE_PRIVATE)
+    private var destroyed = false
     private var map: MapLibreMap? = null
     private var selectedSource: GeoJsonSource? = null
     private var selectedLayer: CircleLayer? = null
@@ -42,8 +43,9 @@ internal class LocationMap(
         // Keep the hint and retry button above the map.
         container.addView(view, 0, FrameLayout.LayoutParams(-1, -1))
         view.onCreate(savedState)
-        view.addOnDidFailLoadingMapListener { ready(false) }
+        view.addOnDidFailLoadingMapListener { if (!destroyed) ready(false) }
         view.getMapAsync { loaded ->
+            if (destroyed) return@getMapAsync
             map = loaded
             loaded.uiSettings.isLogoEnabled = false
             loaded.uiSettings.isAttributionEnabled = true
@@ -54,14 +56,26 @@ internal class LocationMap(
         }
     }
 
+    fun destroy() {
+        destroyed = true
+        map = null
+        detachStyle()
+        view.onDestroy()
+    }
+
     fun retry() = loadStyle()
 
-    private fun loadStyle() {
-        // Marker data outlives a style. Detach its native objects while a retry is loading.
+    // Activity state can outlive a style. Native layer and source objects cannot.
+    private fun detachStyle() {
         selectedSource = null
         selectedLayer = null
         genuineSource = null
+    }
+
+    private fun loadStyle() {
+        detachStyle()
         map?.setStyle("https://tiles.openfreemap.org/styles/liberty") { style ->
+            if (destroyed) return@setStyle
             selectedSource = GeoJsonSource("selected-location")
             genuineSource = GeoJsonSource("genuine-location")
             style.addSource(genuineSource!!)
@@ -135,7 +149,7 @@ internal class LocationMap(
         }
     }
 
-    private fun restoreCamera(): Boolean {
+    private fun restoreCamera(): Boolean = readPreference(false) {
         if (!preferences.contains("lat") || !preferences.contains("lon") || !preferences.contains("zoom")) return false
         val lat = Double.fromBits(preferences.getLong("lat", 0))
         val lon = Double.fromBits(preferences.getLong("lon", 0))
@@ -146,7 +160,7 @@ internal class LocationMap(
             !bearing.isFinite() || !tilt.isFinite() || zoom !in 0.0..22.0 || tilt !in 0.0..60.0) return false
         map?.cameraPosition = CameraPosition.Builder().target(LatLng(lat, lon)).zoom(zoom)
             .bearing(bearing).tilt(tilt).build()
-        return true
+        true
     }
 
     private val Int.dp: Int get() = (this * activity.resources.displayMetrics.density).toInt()

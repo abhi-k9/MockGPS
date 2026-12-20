@@ -9,8 +9,10 @@ object AutomationAccess {
     private var storageFailed = false
     private fun prefs(context: Context) = context.getSharedPreferences("automation_access", Context.MODE_PRIVATE)
     fun isEnabled(context: Context): Boolean =
-        !storageFailed && prefs(context).getBoolean("enabled", false)
-    fun token(context: Context): String? = if (isEnabled(context)) prefs(context).getString("token", null) else null
+        !storageFailed && readPreference(false) { prefs(context).getBoolean("enabled", false) }
+    fun token(context: Context): String? = if (isEnabled(context)) {
+        readPreference(null) { prefs(context).getString("token", null) }?.takeIf(CommandAuth::validTokenFormat)
+    } else null
     internal fun setEnabled(context: Context, enabled: Boolean) {
         try { writeEnabled(context, enabled); storageFailed = false }
         catch (failure: RuntimeException) { storageFailed = true; throw failure }
@@ -25,7 +27,7 @@ object AutomationAccess {
             return
         }
         // A previously disabled or failed grant must never resurrect an old credential.
-        val token = if (isEnabled(context)) token(context)?.takeIf(CommandAuth::validTokenFormat) else null
+        val token = token(context)
         p.commitChanges {
             putString("token", token ?: CommandAuth.newToken())
             putBoolean("enabled", true)
