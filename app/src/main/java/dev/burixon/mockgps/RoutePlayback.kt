@@ -20,11 +20,13 @@ internal object RoutePlayback {
         val active = stored.getBoolean("enabled", false)
         val values = JSONArray(stored.getString("points", "[]"))
         if (!active && values.length() == 0) return@readStoredJson null
-        require(values.length() in 2..RoutePlan.MAX_POINTS)
+        // Treat a damaged preference as a storage failure, just like a malformed JSON record.
+        check(values.length() in 2..RoutePlan.MAX_POINTS) { "Invalid stored route length" }
         val points = (0 until values.length()).map {
             val point = values.getJSONArray(it)
-            require(point.length() == 3)
-            fun number(index: Int) = (point.get(index) as Number).toDouble()
+            check(point.length() == 3) { "Invalid stored waypoint" }
+            fun number(index: Int) = (point.get(index) as? Number)?.toDouble()
+                ?: error("Invalid stored coordinate")
             RoutePoint(Coordinates(number(0), number(1)), number(2))
         }
         RoutePlan(points, stored.getFloat("speed", 1.4f).toDouble())

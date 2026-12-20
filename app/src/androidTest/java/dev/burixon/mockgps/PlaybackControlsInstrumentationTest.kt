@@ -113,8 +113,10 @@ class PlaybackControlsInstrumentationTest {
         }
         val prefs = context.getSharedPreferences("route_playback", Context.MODE_PRIVATE)
         try {
-            check(prefs.edit().putString("points", "[{}]").commit())
-            assertThrows(IllegalStateException::class.java) { RoutePlayback.load(context) }
+            for (damaged in listOf("[{}]", "[{},{}]", "[[1,2],[1,3,0]]", """[["1",2,0],[1,3,0]]""")) {
+                check(prefs.edit().putString("points", damaged).commit())
+                assertThrows(IllegalStateException::class.java) { RoutePlayback.load(context) }
+            }
             val gpx = "<gpx><rte><rtept lat='1' lon='2'/><rtept lat='1' lon='3'/></rte></gpx>"
             check(prefs.edit().putString("speed", "damaged").putBoolean("enabled", true).commit())
             RoutePlayback.Import(gpx.byteInputStream()).save(context)
