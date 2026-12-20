@@ -34,10 +34,12 @@ signed_apk="$signing_tmp/assets/MockGPS-$version.apk"
   --ks-key-alias "$MOCKGPS_SIGNING_KEY_ALIAS" \
   --ks-pass env:MOCKGPS_SIGNING_STORE_PASSWORD \
   --key-pass env:MOCKGPS_SIGNING_KEY_PASSWORD \
-  --out "$signed_apk" "$signing_tmp/aligned.apk"
-"$build_tools/apksigner" verify --verbose --print-certs "$signed_apk"
+  --v4-signing-enabled true --out "$signed_apk" "$signing_tmp/aligned.apk"
+unset MOCKGPS_SIGNING_KEY_PASSWORD MOCKGPS_SIGNING_STORE_PASSWORD
+# Verify the detached signature too. Checking the APK alone only validates its embedded signatures.
+"$build_tools/apksigner" verify --verbose --print-certs --v4-signature-file "$signed_apk.idsig" "$signed_apk"
 "$build_tools/zipalign" -c -P 16 4 "$signed_apk"
-(cd -- "$signing_tmp/assets" && sha256sum "MockGPS-$version.apk" > SHA256SUMS)
+(cd -- "$signing_tmp/assets" && sha256sum "MockGPS-$version.apk" "MockGPS-$version.apk.idsig" > SHA256SUMS)
 mkdir -p -- "$(dirname -- "$2")"
 mkdir -- "$2"
 mv -- "$signing_tmp/assets/"* "$2/"
