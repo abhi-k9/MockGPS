@@ -25,8 +25,8 @@ android {
         applicationId = "dev.abhik.mockgps"
         minSdk = 29
         targetSdk = 37
-        versionCode = 23
-        versionName = "0.8.11"
+        versionCode = 24
+        versionName = "0.8.12"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
