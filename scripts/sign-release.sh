@@ -11,9 +11,10 @@ fi
 : "${MOCKGPS_SIGNING_KEY_ALIAS:?Set release key alias}"
 : "${MOCKGPS_SIGNING_KEY_PASSWORD:?Set release key password}"
 : "${MOCKGPS_SIGNING_STORE_PASSWORD:?Set release store password}"
-build_tools="$ANDROID_HOME/build-tools/36.0.0"
+source "$(dirname -- "${BASH_SOURCE[0]}")/android-sdk-versions.sh"
+build_tools="$ANDROID_HOME/build-tools/$sdk_build_tools"
 [[ -x "$build_tools/apksigner" && -x "$build_tools/zipalign" ]] || {
-  echo 'Android build tools 36.0.0 are required.' >&2; exit 2;
+  echo "Android build tools $sdk_build_tools are required." >&2; exit 2;
 }
 version=$(sed -n 's/^[[:space:]]*versionName = "\([^"]*\)".*/\1/p' "$(dirname -- "${BASH_SOURCE[0]}")/../app/build.gradle.kts")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || {

@@ -5,9 +5,14 @@ plugins {
 android {
     // R and BuildConfig live in the source namespace. Android installs the app under applicationId below.
     namespace = "dev.burixon.mockgps"
-    compileSdk = 37
-    buildToolsVersion = "36.0.0"
-    ndkVersion = "28.2.13676358"
+    val platform = providers.gradleProperty("mockgps.platform").get()
+    compileSdk {
+        version = release(platform.substringBefore('.').toInt()) {
+            minorApiLevel = platform.substringAfter('.').toInt()
+        }
+    }
+    buildToolsVersion = providers.gradleProperty("mockgps.buildTools").get()
+    ndkVersion = providers.gradleProperty("mockgps.ndk").get()
     externalNativeBuild {
         ndkBuild { path = file("src/main/jni/Android.mk") }
     }

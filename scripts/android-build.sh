@@ -14,14 +14,13 @@ if [[ ! "$java_version" =~ javac\ 21([.[:space:]]|$) ]]; then
   echo 'This Gradle daemon requires Java 21. Set JAVA_HOME to a Java 21 JDK.' >&2
   exit 2
 fi
+source scripts/android-sdk-versions.sh
 android_sdk_path=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-if [[ -z "$android_sdk_path" || ! -f "$android_sdk_path/platforms/android-37.0/android.jar" || ! -d "$android_sdk_path/build-tools/36.0.0" ]]; then
-  echo 'Set ANDROID_HOME to an Android SDK containing platforms;android-37.0 and build-tools;36.0.0.' >&2
+if [[ -z "$android_sdk_path" || ! -f "$android_sdk_path/platforms/android-$sdk_platform/android.jar" || ! -d "$android_sdk_path/build-tools/$sdk_build_tools" ]]; then
+  echo "Set ANDROID_HOME to an Android SDK containing platforms;android-$sdk_platform and build-tools;$sdk_build_tools." >&2
   exit 2
 fi
 export ANDROID_HOME="$android_sdk_path"
 export PATH="$JAVA_HOME/bin:$PATH"
-# Gradle Wrapper validates its pinned distributionSha256Sum on first download.
-# Pass additional standard Gradle options (e.g. --offline or --project-cache-dir=...).
-./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest \
-  :app:lintDebug :app:assembleDebugAndroidTest --dependency-verification=strict --max-workers=2 --console=plain "$@"
+# Add the distribution and instrumentation APKs to the same Gradle invocation as CI.
+exec scripts/check-android.sh :app:assembleRelease :app:assembleDebugAndroidTest "$@"

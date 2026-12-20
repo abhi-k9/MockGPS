@@ -36,7 +36,7 @@ jobs:
           check_device() {
             local name=$1 port=$2 feature=$3 serial="emulator-$2"
             local log="$RUNNER_TEMP/$name.log"
-            "$ANDROID_HOME/cmdline-tools/19.0/bin/avdmanager" create avd \
+            avdmanager create avd \
               -n "$name" --path "$ANDROID_AVD_HOME/$name.avd" \
               -k 'system-images;android-37.0;default;x86_64' -d pixel_2 <<< no
             sudo setfacl -m "u:$(id -un):rw" /dev/kvm
