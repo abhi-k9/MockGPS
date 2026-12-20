@@ -6,7 +6,6 @@ import dev.burixon.mockgps.core.CommandAuth
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
-import java.security.SecureRandom
 import java.util.UUID
 
 internal data class IntegrationClient(val id: String, val name: String, val token: String,
@@ -22,15 +21,29 @@ internal object IntegrationClients {
         check(!storageFailed)
         val array = JSONArray(prefs(context).getString("values", "[]"))
         require(array.length() <= CAPACITY)
+        val ids = mutableSetOf<String>()
+        val tokens = mutableSetOf<String>()
         (0 until array.length()).map { index ->
             val value = array.getJSONObject(index)
             val scopes = value.getJSONArray("scopes")
-            IntegrationClient(value.getString("id"), value.getString("name"), value.getString("token"),
+            require(scopes.length() in 1..ClientScope.entries.size)
+            val id = value.getString("id")
+            val name = value.getString("name")
+            val token = value.getString("token")
+            require(CommandAuth.validId(id) && ids.add(id) && name.isNotBlank() && name.length <= 80)
+            require(CommandAuth.validTokenFormat(token) && tokens.add(token))
+            // JSON coercion of a fractional or string counter could reopen an old sequence.
+            IntegrationClient(id, name, token,
                 (0 until scopes.length()).map { ClientScope.valueOf(scopes.getString(it)) }.toSet(),
-                value.getLong("seq"), value.getLong("time"))
-                .also { require(it.id.length == 36 && it.name.length in 1..80 && CommandAuth.validTokenFormat(it.token)) }
+                value.counter("seq"), value.counter("time"))
         }
     }
+    private fun JSONObject.counter(key: String): Long {
+        val raw = get(key)
+        require(raw is Int || raw is Long)
+        return (raw as Number).toLong().also { require(it >= -1) }
+    }
+
     fun find(context: Context, token: String?): IntegrationClient? {
         if (token == null || !CommandAuth.validTokenFormat(token)) return null
         val supplied = token.toByteArray(Charsets.US_ASCII)
@@ -40,8 +53,7 @@ internal object IntegrationClients {
         require(name.isNotBlank() && name.length <= 80 && scopes.isNotEmpty())
         val existing = all(context)
         require(existing.size < CAPACITY)
-        val token = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it.toInt() and 255) }
-        val client = IntegrationClient(UUID.randomUUID().toString(), name.trim(), token, scopes)
+        val client = IntegrationClient(UUID.randomUUID().toString(), name.trim(), CommandAuth.newToken(), scopes)
         write(context, existing + client)
         return client
     }

@@ -11,6 +11,23 @@ import org.junit.Test
 class ObservationOrderingTest {
     private val token = "a".repeat(64)
 
+    @Test fun queuedRequestsCannotCrossConsentEvenForAnotherCredential() {
+        fun authorize(command: String, time: Long, lastSequence: Long) = CommandAuth.authorize(
+            true, token, ExternalRequest(3, token, command, time, lastSequence + 1),
+            nowWall = 101, lastSequence = lastSequence, lastEventTime = 50,
+            lastReadiness = ReadinessState.READY, approvalChangedAt = 100,
+        )
+        for (sequence in listOf(-1L, 44L)) {
+            for (time in listOf(99L, 100L)) {
+                assertEquals("STALE_OBSERVATION", authorize("request_simulation", time, sequence).code)
+                for (safe in listOf("pause", "unknown", "stop", "status")) {
+                    assertTrue(authorize(safe, time, sequence).accepted)
+                }
+            }
+            assertTrue(authorize("request_simulation", 101, sequence).accepted)
+        }
+    }
+
     @Test fun higherCounterCannotMakeAnOldRequestOverrideSafety() {
         val paused =
             Policy.reduce(

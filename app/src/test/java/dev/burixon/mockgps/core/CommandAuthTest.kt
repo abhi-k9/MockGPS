@@ -19,6 +19,12 @@ class CommandAuthTest {
         assertEquals(code, result.code)
     }
 
+    @Test fun generatedCapabilitiesRoundTripThroughTheWireValidator() {
+        val generated = CommandAuth.newToken()
+        assertTrue(CommandAuth.validTokenFormat(generated))
+        assertTrue(authorize(request().copy(token = generated), expected = generated).accepted)
+    }
+
     @Test fun everyDocumentedCommandCanBeAuthenticated() {
         for (command in listOf("pause", "request_simulation", "unknown", "stop", "status")) {
             assertEquals(AuthResult(true, "ACCEPTED"), authorize(request(command)))

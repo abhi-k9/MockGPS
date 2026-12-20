@@ -8,29 +8,41 @@ data class SourceAgreement(
     val shortcuts: ReadinessState = ReadinessState.UNKNOWN,
     val clients: Map<String, ReadinessState> = emptyMap()
 ) {
-    val readiness: ReadinessState get() {
-        val sources = listOfNotNull(external.takeIf { externalEnabled }, shortcuts.takeIf { shortcutsEnabled }) + clients.values
-        return when {
-            ReadinessState.BLOCKED in sources -> ReadinessState.BLOCKED
-            sources.isEmpty() || ReadinessState.UNKNOWN in sources -> ReadinessState.UNKNOWN
-            else -> ReadinessState.READY
-        }
+    private fun anySource(state: ReadinessState) =
+        (externalEnabled && external == state) || (shortcutsEnabled && shortcuts == state) ||
+            clients.containsValue(state)
+
+    val readiness: ReadinessState get() = when {
+        anySource(ReadinessState.BLOCKED) -> ReadinessState.BLOCKED
+        !externalEnabled && !shortcutsEnabled && clients.isEmpty() -> ReadinessState.UNKNOWN
+        anySource(ReadinessState.UNKNOWN) -> ReadinessState.UNKNOWN
+        else -> ReadinessState.READY
     }
-    // When any source reports blocked or unknown, every previously ready peer must report again.
-    fun external(state: ReadinessState) = copy(external = state,
-        shortcuts = if (state != ReadinessState.READY && shortcuts == ReadinessState.READY) ReadinessState.UNKNOWN else shortcuts,
-        clients = if (state != ReadinessState.READY) clients.mapValues { if (it.value == ReadinessState.READY) ReadinessState.UNKNOWN else it.value } else clients)
-    fun shortcuts(state: ReadinessState) = copy(shortcuts = state,
-        external = if (state != ReadinessState.READY && external == ReadinessState.READY) ReadinessState.UNKNOWN else external,
-        clients = if (state != ReadinessState.READY) clients.mapValues { if (it.value == ReadinessState.READY) ReadinessState.UNKNOWN else it.value } else clients)
+
+    // A safety observation invalidates positive evidence from every peer, but
+    // must never erase another peer's explicit block.
+    private fun ReadinessState.afterPeer(report: ReadinessState) =
+        if (report != ReadinessState.READY && this == ReadinessState.READY) ReadinessState.UNKNOWN else this
+
+    private fun peers(report: ReadinessState) =
+        if (report == ReadinessState.READY) clients else clients.mapValues { it.value.afterPeer(report) }
+
+    fun external(state: ReadinessState) = copy(
+        external = state, shortcuts = shortcuts.afterPeer(state), clients = peers(state),
+    )
+
+    fun shortcuts(state: ReadinessState) = copy(
+        shortcuts = state, external = external.afterPeer(state), clients = peers(state),
+    )
+
     fun client(id: String, state: ReadinessState): SourceAgreement {
         require(id in clients)
-        val safety = state != ReadinessState.READY
-        return copy(clients = clients.mapValues { (key, value) -> if (key == id) state
-            else if (safety && value == ReadinessState.READY) ReadinessState.UNKNOWN else value },
-            external = if (safety && external == ReadinessState.READY) ReadinessState.UNKNOWN else external,
-            shortcuts = if (safety && shortcuts == ReadinessState.READY) ReadinessState.UNKNOWN else shortcuts)
+        return copy(
+            clients = clients.mapValues { (key, value) -> if (key == id) state else value.afterPeer(state) },
+            external = external.afterPeer(state), shortcuts = shortcuts.afterPeer(state),
+        )
     }
+
     // Unattended consent trusts a fresh, one-use shortcut request from the configured host.
     // Manual mode requires local review before this source can report READY.
     fun simulationRequest(unattendedApproval: Boolean = false) = if (unattendedApproval)

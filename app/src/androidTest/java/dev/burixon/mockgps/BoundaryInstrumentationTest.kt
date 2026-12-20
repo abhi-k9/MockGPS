@@ -168,6 +168,36 @@ class BoundaryInstrumentationTest {
     }
 
     @Test
+    fun corruptedClientRecordsCannotShareAuthorityOrResetCounters() {
+        val prefs = preferences("integration_clients")
+        restoring(prefs) {
+            val record = org.json.JSONObject().put("id", java.util.UUID.randomUUID().toString())
+                .put("name", "Test").put("token", "a".repeat(64))
+                .put("scopes", org.json.JSONArray().put("READINESS")).put("seq", 1).put("time", 10L)
+            fun store(records: org.json.JSONArray) {
+                check(prefs.edit().putString("values", records.toString()).commit())
+            }
+            store(org.json.JSONArray().put(record))
+            assertEquals(1L, IntegrationClients.all(context).single().lastSequence)
+            store(org.json.JSONArray().put(record).put(record))
+            assertThrows(IllegalArgumentException::class.java) { IntegrationClients.all(context) }
+            store(org.json.JSONArray().put(record.put("seq", 0.5)))
+            assertThrows(IllegalArgumentException::class.java) { IntegrationClients.all(context) }
+        }
+    }
+
+    @Test
+    fun storedStringsCannotGrantPresetAccess() {
+        val prefs = preferences("location_presets")
+        restoring(prefs) {
+            val record = org.json.JSONObject().put("id", java.util.UUID.randomUUID().toString())
+                .put("name", "Test").put("lat", 0).put("lon", 1).put("automation", "true")
+            check(prefs.edit().putString("values", org.json.JSONArray().put(record).toString()).commit())
+            assertFalse(LocationPresets.all(context).single().automationAllowed)
+        }
+    }
+
+    @Test
     fun actualOrderedReceiverRejectsDisabledUnauthorizedAndMalformedControl() {
         val access = preferences("automation_access")
         val config = preferences("mock_configuration")

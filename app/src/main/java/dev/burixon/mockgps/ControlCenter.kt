@@ -190,9 +190,7 @@ object ControlCenter {
             return false
         }
         val current = ensure(activity)
-        val next = Policy.reduce(current, PolicyEvent.UnattendedApproval(enabled), now()).copy(
-            // An observation queued before consent changed cannot approve a new start.
-            lastEventTime = maxOf(current.lastEventTime, System.currentTimeMillis()))
+        val next = Policy.reduce(current, PolicyEvent.UnattendedApproval(enabled), now())
         if (!save(activity, next)) return false
         if (!enabled) {
             armingRequested = false
@@ -375,7 +373,8 @@ object ControlCenter {
         val auth = CommandAuth.authorize(client != null || AutomationAccess.isEnabled(context),
             client?.token ?: AutomationAccess.token(context), request, System.currentTimeMillis(),
             client?.lastSequence ?: s.lastSequence, client?.lastEventTime ?: s.lastEventTime,
-            if (client != null) sources.clients[client.id] ?: ReadinessState.UNKNOWN else sources.external)
+            if (client != null) sources.clients[client.id] ?: ReadinessState.UNKNOWN else sources.external,
+            AutomationSettings.approvalChangedAt(context))
         if (!auth.accepted) return auth
         requireNotNull(command)
         if (client != null && client.scopes.none { it.permits(command) }) return AuthResult(false, "SCOPE_DENIED")

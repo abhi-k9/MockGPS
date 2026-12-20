@@ -1,6 +1,7 @@
 package dev.burixon.mockgps
 
 import android.content.Context
+import dev.burixon.mockgps.core.CommandAuth
 import dev.burixon.mockgps.engine.Coordinates
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,11 +20,13 @@ internal object LocationPresets {
         check(!storageFailed)
         val values = JSONArray(prefs(context).getString("values", "[]"))
         require(values.length() <= CAPACITY)
+        val ids = mutableSetOf<String>()
         (0 until values.length()).map { index ->
             val value = values.getJSONObject(index)
             LocationPreset(value.getString("id"), value.getString("name"),
-                Coordinates(value.getDouble("lat"), value.getDouble("lon")), value.optBoolean("automation", false))
-                .also { require(it.point.valid && it.name.length in 1..80 && it.id.length == 36) }
+                Coordinates(value.getDouble("lat"), value.getDouble("lon")), value.opt("automation") as? Boolean ?: false)
+                .also { require(it.point.valid && it.name.isNotBlank() && it.name.length <= 80 &&
+                    CommandAuth.validId(it.id) && ids.add(it.id)) }
         }
     }
     /** A full list is recoverable by deleting a preset. Other storage failures propagate to the caller. */

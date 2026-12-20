@@ -17,12 +17,19 @@ object AutomationSettings {
         !unattendedWriteFailed &&
             runCatching { preferences(context).getBoolean("unattended_enabled", false) }.getOrDefault(false)
 
+    // Store the wall-clock boundary in the same transaction as consent. Each sender keeps
+    // its own replay counter, so changing one credential cannot bypass this boundary.
+    fun approvalChangedAt(context: Context): Long =
+        try { preferences(context).getLong("approval_changed_at", -1) }
+        catch (_: ClassCastException) { Long.MAX_VALUE }
+
     internal fun setUnattendedEnabled(context: Context, enabled: Boolean) {
         // A failed commit can still change SharedPreferences' in-memory value.
         // Do not expose an unpersisted grant to later foreground-service calls.
         try {
             preferences(context).commitChanges("Automation settings unavailable") {
                 putBoolean("unattended_enabled", enabled)
+                putLong("approval_changed_at", System.currentTimeMillis())
             }
             unattendedWriteFailed = false
         } catch (failure: RuntimeException) {

@@ -1,6 +1,7 @@
 package dev.burixon.mockgps.core
 
 import java.security.MessageDigest
+import java.security.SecureRandom
 
 /** A capability authenticates possession, not a caller-supplied package identity. */
 data class ExternalRequest(val api: Int, val token: String?, val command: String?, val eventTime: Long, val sequence: Long = eventTime, val presetId: String? = null) {
@@ -8,33 +9,41 @@ data class ExternalRequest(val api: Int, val token: String?, val command: String
 }
 data class AuthResult(val accepted: Boolean, val code: String)
 object CommandAuth {
-    private val presetIdPattern = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
+    private val random = SecureRandom()
+
+    internal fun newToken(): String = ByteArray(32).also(random::nextBytes).toHexString()
+
+    private val idPattern = Regex("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}")
     private val fields = setOf("api", "token", "command", "event_time", "seq")
     private val presetFields = fields + "preset_id"
+
+    internal fun validId(id: String) = idPattern.matches(id)
 
     internal fun validTokenFormat(token: String): Boolean =
         token.length == 64 && token.all { it in '0'..'9' || it in 'a'..'f' }
 
     /** Read raw Bundle values without coercion or Android type-warning logs containing supplied values. */
     fun parse(extras: Map<String, Any?>): ExternalRequest? {
-        val expected = if (extras["command"] == "select_preset") presetFields else fields
+        val command = extras["command"] as? String ?: return null
+        val expected = if (command == AutomationCommand.SELECT_PRESET.wireName) presetFields else fields
         if (extras.keys != expected) return null
         val preset = if ("preset_id" in extras) (extras["preset_id"] as? String)?.takeIf {
-            presetIdPattern.matches(it)
+            validId(it)
         } ?: return null else null
         return ExternalRequest(extras["api"] as? Int ?: return null,
-            extras["token"] as? String ?: return null, extras["command"] as? String ?: return null,
+            extras["token"] as? String ?: return null, command,
             extras["event_time"] as? Long ?: return null, extras["seq"] as? Long ?: return null, preset)
     }
 
     /** Checks freshness and ordering against the caller’s stored counters. ControlCenter commits accepted mutations. */
     fun authorize(enabled: Boolean, expectedToken: String?, request: ExternalRequest, nowWall: Long, lastSequence: Long,
-        lastEventTime: Long = -1, lastReadiness: ReadinessState = ReadinessState.UNKNOWN): AuthResult {
+        lastEventTime: Long = -1, lastReadiness: ReadinessState = ReadinessState.UNKNOWN,
+        approvalChangedAt: Long = -1): AuthResult {
         fun reject(code: String) = AuthResult(false, code)
         if (!enabled) return reject("DISABLED")
         if (request.api != AutomationCommand.API_VERSION) return reject("UNSUPPORTED_API")
         val supplied = request.token
-        if (supplied == null || !validTokenFormat(supplied) || expectedToken == null || expectedToken.length != 64 ||
+        if (supplied == null || !validTokenFormat(supplied) || expectedToken == null || !validTokenFormat(expectedToken) ||
             !MessageDigest.isEqual(expectedToken.toByteArray(Charsets.US_ASCII), supplied.toByteArray(Charsets.US_ASCII))) {
             return reject("UNAUTHORIZED")
         }
@@ -45,7 +54,9 @@ object CommandAuth {
         if (command.mutates && request.sequence <= lastSequence) return reject("REPLAYED_EVENT")
         // A late sender must not turn an older observation into permission to resume by
         // allocating a newer counter. Safety wins timestamp ties; retry a fresh query.
-        if (command == AutomationCommand.REQUEST_SIMULATION && (request.eventTime < lastEventTime ||
+        // Consent changes invalidate queued requests from every credential, including scoped clients.
+        if (command == AutomationCommand.REQUEST_SIMULATION && (request.eventTime <= approvalChangedAt ||
+            request.eventTime < lastEventTime ||
             (request.eventTime == lastEventTime && lastReadiness != ReadinessState.READY))) {
             return reject("STALE_OBSERVATION")
         }

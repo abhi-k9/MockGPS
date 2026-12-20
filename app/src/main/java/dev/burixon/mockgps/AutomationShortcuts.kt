@@ -46,16 +46,16 @@ object AutomationShortcuts {
         AutomationCommand.STOP,
         AutomationCommand.STATUS,
     )
-    private val ids = commands.map { ID_PREFIX + it.shortcutName }
+    private val ids = commands.map { ID_PREFIX + it.wireName }
     private fun prefs(context: Context) = context.getSharedPreferences("automation_shortcuts", Context.MODE_PRIVATE)
     private fun authority(context: Context) = ShortcutAuthority(object : ShortcutAuthorityStore {
         override fun read(): Map<String, String> = commands.mapNotNull { command ->
-            prefs(context).getString("nonce_${command.shortcutName}", null)?.let { command.shortcutName to it }
+            prefs(context).getString("nonce_${command.wireName}", null)?.let { command.wireName to it }
         }.toMap()
 
         override fun write(commands: Map<String, String>) {
             prefs(context).commitChanges("Shortcut authority storage unavailable") {
-                for (command in AutomationShortcuts.commands) remove("nonce_${command.shortcutName}")
+                for (command in AutomationShortcuts.commands) remove("nonce_${command.wireName}")
                 commands.forEach { (command, nonce) -> putString("nonce_$command", nonce) }
             }
         }
@@ -81,7 +81,7 @@ object AutomationShortcuts {
         consentWriteFailed = true
         prefs(context).commitChanges("Shortcut consent storage unavailable") {
             putBoolean("enabled", value)
-            commands.forEach { remove("nonce_${it.shortcutName}") }
+            commands.forEach { remove("nonce_${it.wireName}") }
         }
         consentWriteFailed = false
     }
@@ -165,11 +165,11 @@ object AutomationShortcuts {
         if (limit < 4) return LauncherResult.Failed
         val selected = commands.take(limit)
         if (!replace) {
-            val expected = selected.map { ID_PREFIX + it.shortcutName }.toSet()
+            val expected = selected.map { ID_PREFIX + it.wireName }.toSet()
             return if (existing.all { it.isEnabled } && existing.map { it.id }.toSet() == expected)
                 LauncherResult.Current else LauncherResult.NeedsReplacement
         }
-        val tokens = selected.associate { it.shortcutName to UUID.randomUUID().toString() }
+        val tokens = selected.associate { it.wireName to UUID.randomUUID().toString() }
         val shortcuts = selected.mapIndexed { rank, command ->
             val label = when (command) {
                 AutomationCommand.PAUSE -> "Pause requests"
@@ -179,7 +179,7 @@ object AutomationShortcuts {
                 AutomationCommand.STATUS -> "Open status"
                 AutomationCommand.SELECT_PRESET -> error("Not a shortcut")
             }
-            ShortcutInfo.Builder(context, ID_PREFIX + command.shortcutName)
+            ShortcutInfo.Builder(context, ID_PREFIX + command.wireName)
                 .setActivity(ComponentName(context, MainActivity::class.java))
                 .setShortLabel(label)
                 .setLongLabel(label)
@@ -193,8 +193,8 @@ object AutomationShortcuts {
                     AutomationCommand.SELECT_PRESET -> error("Not a shortcut")
                 }))
                 .setIntent(Intent(context, AutomationShortcutActivity::class.java).setAction(ACTION)
-                    .putExtra("command", command.shortcutName)
-                    .putExtra("nonce", tokens.getValue(command.shortcutName)))
+                    .putExtra("command", command.wireName)
+                    .putExtra("nonce", tokens.getValue(command.wireName)))
                 .build()
         }
         manager.enableShortcuts(ids)
@@ -210,7 +210,7 @@ object AutomationShortcuts {
         val app = context.applicationContext
         worker.execute {
             try {
-                app.getSystemService(ShortcutManager::class.java)?.reportShortcutUsed(ID_PREFIX + AutomationCommand.STOP.shortcutName)
+                app.getSystemService(ShortcutManager::class.java)?.reportShortcutUsed(ID_PREFIX + AutomationCommand.STOP.wireName)
             } catch (_: RuntimeException) {
                 // Launcher ranking is best effort. Its result is independent of the Stop command.
             }
@@ -227,10 +227,10 @@ object AutomationShortcuts {
                 @Suppress("DEPRECATION")
                 val nonce = extras.get("nonce")
                 val command = AutomationCommand.fromShortcut(rawCommand as? String)
-                if (command == null || !authority(context).consume(command.shortcutName, nonce)) false else {
+                if (command == null || !authority(context).consume(command.wireName, nonce)) false else {
                     revision++
                     needsRefresh = true
-                    ControlCenter.shortcutCommand(context, command.shortcutName)
+                    ControlCenter.shortcutCommand(context, command.wireName)
                     true
                 }
             }

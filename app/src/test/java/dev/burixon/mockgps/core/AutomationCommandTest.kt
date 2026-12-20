@@ -10,8 +10,8 @@ class AutomationCommandTest {
         assertEquals(names, AutomationCommand.entries.map { it.wireName }.toSet())
         for (command in AutomationCommand.entries) {
             assertEquals(command, AutomationCommand.fromWire(command.wireName))
-            if (command == AutomationCommand.SELECT_PRESET) assertNull(AutomationCommand.fromShortcut(command.shortcutName))
-            else assertEquals(command, AutomationCommand.fromShortcut(command.shortcutName))
+            if (command == AutomationCommand.SELECT_PRESET) assertNull(AutomationCommand.fromShortcut(command.wireName))
+            else assertEquals(command, AutomationCommand.fromShortcut(command.wireName))
         }
     }
 

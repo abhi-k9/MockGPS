@@ -38,7 +38,7 @@ class SourceAgreementTest {
         assertEquals(ReadinessState.UNKNOWN, SourceAgreement(true, true).readiness)
         assertEquals(ReadinessState.READY, SourceAgreement(false, true).shortcuts(ReadinessState.READY).readiness)
     }
-    @Test fun anotherSourcesUnknownOrRequestRequestCannotEraseBlocked() {
+    @Test fun anotherSourcesUnknownOrRequestCannotEraseBlocked() {
         val paused = SourceAgreement(true, true, ReadinessState.BLOCKED, ReadinessState.BLOCKED)
         assertEquals(ReadinessState.BLOCKED, paused.external(ReadinessState.UNKNOWN).readiness)
         assertEquals(ReadinessState.BLOCKED, paused.shortcuts(ReadinessState.UNKNOWN).readiness)
@@ -49,6 +49,16 @@ class SourceAgreementTest {
         // Only this source's own fresh report/review can clear its paused latch.
         assertEquals(ReadinessState.READY, paused.external(ReadinessState.READY).shortcuts(ReadinessState.READY).readiness)
     }
+    @Test fun clientSafetyClearsEveryReadyPeerAndKeepsExistingBlocks() {
+        val sources = SourceAgreement(true, true, ReadinessState.READY, ReadinessState.BLOCKED,
+            mapOf("ready" to ReadinessState.READY, "sender" to ReadinessState.READY))
+        val unknown = sources.client("sender", ReadinessState.UNKNOWN)
+        assertEquals(ReadinessState.UNKNOWN, unknown.external)
+        assertTrue(unknown.clients.values.all { it == ReadinessState.UNKNOWN })
+        assertEquals(ReadinessState.BLOCKED, unknown.readiness)
+        assertEquals(ReadinessState.UNKNOWN, unknown.shortcuts(ReadinessState.READY).readiness)
+    }
+
     @Test fun hostAuthorityIsStrictSingleUseAndRotationRevokes() {
         val a = ShortcutAuthority()
         a.publish(mapOf("stop" to "one", "request_simulation" to "two"))
