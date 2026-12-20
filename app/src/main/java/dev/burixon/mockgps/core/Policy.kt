@@ -28,6 +28,15 @@ data class PolicySnapshot(
     val temporary: TemporaryOverride? = null,
     val sessionEndsAtElapsed: Long? = null
 ) {
+    /** Only the default sender stores its watermark on this snapshot. Scoped clients keep their own. */
+    internal fun consumeDefault(request: ExternalRequest) =
+        copy(lastEventTime = maxOf(lastEventTime, request.eventTime), lastSequence = request.sequence)
+
+    internal fun invalidate(nextMode: OperatingMode, reason: String) = copy(
+        mode = nextMode, desired = false, generation = generation + 1, readiness = ReadinessState.UNKNOWN,
+        pendingAtElapsed = null, temporary = null, sessionEndsAtElapsed = null, result = reason,
+    )
+
     // A session limit forces Keep stopped, even if an override would end at the same instant.
     val sessionLimitFirst: Boolean
         get() = sessionEndsAtElapsed != null && sessionEndsAtElapsed <= (temporary?.endsAtElapsed ?: Long.MAX_VALUE)
@@ -71,7 +80,6 @@ data class PolicySnapshot(
 
 sealed interface PolicyEvent {
     data class SelectMode(val mode: OperatingMode) : PolicyEvent
-    data class Readiness(val state: ReadinessState, val eventTime: Long, val sequence: Long = eventTime) : PolicyEvent
     data class SourceReadiness(val state: ReadinessState) : PolicyEvent
     data class Deadline(val generation: Long) : PolicyEvent
     data class Confirm(val generation: Long) : PolicyEvent
@@ -86,26 +94,18 @@ sealed interface PolicyEvent {
 object Policy {
     fun reduce(s: PolicySnapshot, e: PolicyEvent, nowElapsed: Long): PolicySnapshot {
         val timer = s.temporary
-        if (timer != null && (e is PolicyEvent.SourceReadiness || e is PolicyEvent.Readiness)) {
+        if (timer != null && e is PolicyEvent.SourceReadiness) {
             // Update the policy the timer will resume while keeping the current override in effect.
             val underlying = baseReduce(timer.restore(s), e, nowElapsed)
-            return s.copy(readiness = underlying.readiness, lastEventTime = underlying.lastEventTime,
-                lastSequence = underlying.lastSequence, temporary = timer.capture(underlying))
+            return s.copy(readiness = underlying.readiness, temporary = timer.capture(underlying))
         }
         return baseReduce(s, e, nowElapsed)
     }
     private fun baseReduce(s: PolicySnapshot, e: PolicyEvent, nowElapsed: Long): PolicySnapshot = when (e) {
-        is PolicyEvent.SelectMode -> if ((e.mode == s.mode && s.temporary == null) || (s.mode == OperatingMode.FORCE_REAL && e.mode == OperatingMode.MANUAL_MOCK)) s else s.copy(
-            mode = e.mode, desired = false, generation = s.generation + 1,
-            pendingAtElapsed = null, readiness = ReadinessState.UNKNOWN, temporary = null, sessionEndsAtElapsed = null, result = "MODE_SELECTED"
-        )
-        is PolicyEvent.Readiness -> {
-            if (e.sequence < 0 || e.sequence <= s.lastSequence ||
-                (e.state == ReadinessState.READY && (e.eventTime < s.lastEventTime ||
-                    (e.eventTime == s.lastEventTime && s.readiness != ReadinessState.READY)))) s else {
-                val next = s.copy(lastEventTime = maxOf(s.lastEventTime, e.eventTime), lastSequence = e.sequence, readiness = e.state)
-                readiness(next, s, e.state, nowElapsed)
-            }
+        is PolicyEvent.SelectMode -> when {
+            e.mode == s.mode && s.temporary == null -> s
+            s.mode == OperatingMode.FORCE_REAL && e.mode == OperatingMode.MANUAL_MOCK -> s
+            else -> s.invalidate(e.mode, "MODE_SELECTED")
         }
         is PolicyEvent.SourceReadiness -> readiness(s.copy(readiness = e.state), s, e.state, nowElapsed)
         is PolicyEvent.Deadline -> if (
@@ -137,8 +137,7 @@ object Policy {
         )
         is PolicyEvent.Delay -> {
             require(e.seconds in 0..86400)
-            s.copy(delaySeconds = e.seconds, desired = false, generation = s.generation + 1,
-                pendingAtElapsed = null, readiness = ReadinessState.UNKNOWN, temporary = null, sessionEndsAtElapsed = null, result = "RECONCILE_REQUIRED")
+            s.invalidate(s.mode, "RECONCILE_REQUIRED").copy(delaySeconds = e.seconds)
         }
         PolicyEvent.Recover -> s.copy(
             mode = if (s.temporary != null) OperatingMode.FORCE_REAL else s.mode,

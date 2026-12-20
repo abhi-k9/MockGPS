@@ -6,7 +6,7 @@ import org.junit.Test
 /** Delivers safety events at different points in a session, including between a start request and its callback. */
 class ReadinessSafetyTest {
     private fun event(s: PolicySnapshot, readiness: ReadinessState, seq: Long, time: Long = 1000 + seq) =
-        Policy.reduce(s, PolicyEvent.Readiness(readiness, time, seq), 2000)
+        observe(s, readiness, time, seq, at = 2000)
     private fun active(mode: OperatingMode) = PolicySnapshot(mode = mode, desired = true,
         service = ServiceState.INJECTING, providers = ProviderState.READY,
         injection = InjectionState.CONFIRMED, readiness = ReadinessState.READY, generation = 9)

@@ -7,7 +7,7 @@ import java.util.concurrent.Executors
 
 /** Exercises protocol validation with explicit times and counters so freshness boundaries are reproducible. */
 class CommandAuthTest {
-    private val token = "0123456789abcdef".repeat(4)
+    private val token = "ab".repeat(32)
     private val now = 1_700_000_100_000L
     private fun request(command: String? = "pause", time: Long = now) =
         ExternalRequest(AutomationCommand.API_VERSION, token, command, time)

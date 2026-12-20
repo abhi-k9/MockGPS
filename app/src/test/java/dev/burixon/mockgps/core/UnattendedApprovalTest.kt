@@ -7,7 +7,7 @@ class UnattendedApprovalTest {
     // Start both approval paths from the same pending request so only the consent setting differs.
     private fun pending(unattended: Boolean = true): PolicySnapshot {
         val base = PolicySnapshot(mode = OperatingMode.AUTO, unattendedApproval = unattended, delaySeconds = 5)
-        return Policy.reduce(base, PolicyEvent.Readiness(ReadinessState.READY, 100, 1), 1_000)
+        return observe(base, ReadinessState.READY, 100, 1, at = 1_000)
     }
     private fun due(s: PolicySnapshot) = Policy.reduce(s, PolicyEvent.Deadline(s.generation), 6_000)
 
@@ -34,7 +34,7 @@ class UnattendedApprovalTest {
     @Test fun forceRealOverridesOptInNewRequestsAndEveryOldActivation() {
         val p = pending()
         val stopped = Policy.reduce(p, PolicyEvent.SelectMode(OperatingMode.FORCE_REAL), 2_000)
-        val request = Policy.reduce(stopped, PolicyEvent.Readiness(ReadinessState.READY, 200, 2), 3_000)
+        val request = observe(stopped, ReadinessState.READY, 200, 2, at = 3_000)
         assertEquals(OperatingMode.FORCE_REAL, request.mode)
         assertFalse(request.desired)
         assertNull(request.pendingAtElapsed)
@@ -46,7 +46,7 @@ class UnattendedApprovalTest {
     @Test fun pauseAndUnknownCancelPendingAndActiveUnattendedSessions() {
         val p = pending()
         for (before in listOf(p, due(p))) for (readiness in listOf(ReadinessState.BLOCKED, ReadinessState.UNKNOWN)) {
-            val safe = Policy.reduce(before, PolicyEvent.Readiness(readiness, 200, 2), 7_000)
+            val safe = observe(before, readiness, 200, 2, at = 7_000)
             assertFalse(safe.desired)
             assertNull(safe.pendingAtElapsed)
             assertTrue(safe.generation > before.generation)
@@ -107,13 +107,13 @@ class UnattendedApprovalTest {
     @Test fun freshRequestAfterUnavailableSessionCanRetryWhileActiveDuplicatesCannotRestartIt() {
         val starting = due(pending())
         val fallback = Policy.reduce(starting, PolicyEvent.AutomationUnavailable(starting.generation), 7_000)
-        val retry = Policy.reduce(fallback, PolicyEvent.Readiness(ReadinessState.READY, 200, 2), 8_000)
+        val retry = observe(fallback, ReadinessState.READY, 200, 2, at = 8_000)
         assertFalse(retry.desired)
         assertEquals(13_000L, retry.pendingAtElapsed)
         assertTrue(retry.generation > fallback.generation)
         assertFalse(retry.needsConfirmation)
         val active = starting.copy(service = ServiceState.INJECTING, injection = InjectionState.CONFIRMED)
-        val repeated = Policy.reduce(active, PolicyEvent.Readiness(ReadinessState.READY, 200, 2), 8_000)
+        val repeated = observe(active, ReadinessState.READY, 200, 2, at = 8_000)
         assertEquals(active.generation, repeated.generation)
         assertTrue(repeated.desired)
         assertNull(repeated.pendingAtElapsed)

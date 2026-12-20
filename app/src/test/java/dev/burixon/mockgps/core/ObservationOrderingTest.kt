@@ -30,44 +30,36 @@ class ObservationOrderingTest {
 
     @Test fun higherCounterCannotMakeAnOldRequestOverrideSafety() {
         val paused =
-            Policy.reduce(
-                PolicySnapshot(mode = OperatingMode.AUTO),
-                PolicyEvent.Readiness(ReadinessState.BLOCKED, 100, 1),
-                0,
-            )
+            observe(PolicySnapshot(mode = OperatingMode.AUTO), ReadinessState.BLOCKED, 100, 1, at = 0)
         for (time in listOf(99L, 100L)) {
             val request = ExternalRequest(AutomationCommand.API_VERSION, token, "request_simulation", time, 2)
             assertEquals(
                 AuthResult(false, "STALE_OBSERVATION"),
                 CommandAuth.authorize(true, token, request, 101, 1, 100, ReadinessState.BLOCKED),
             )
-            assertEquals(paused, Policy.reduce(paused, PolicyEvent.Readiness(ReadinessState.READY, time, 2), 1))
+            assertEquals(paused, observe(paused, ReadinessState.READY, time, 2, at = 1))
         }
-        val fresh = Policy.reduce(paused, PolicyEvent.Readiness(ReadinessState.READY, 101, 2), 1)
+        val fresh = observe(paused, ReadinessState.READY, 101, 2, at = 1)
         assertNotNull(fresh.pendingAtElapsed)
         assertFalse(fresh.desired)
     }
 
     @Test fun lateSafetyStopsAndCannotRegressTheTimestampWatermark() {
         var s = PolicySnapshot(mode = OperatingMode.AUTO)
-        s = Policy.reduce(s, PolicyEvent.Readiness(ReadinessState.READY, 100, 1), 0)
+        s = observe(s, ReadinessState.READY, 100, 1, at = 0)
         val generation = s.generation
-        s = Policy.reduce(s, PolicyEvent.Readiness(ReadinessState.UNKNOWN, 99, 2), 1)
+        s = observe(s, ReadinessState.UNKNOWN, 99, 2, at = 1)
         assertEquals(100L, s.lastEventTime)
         assertNull(s.pendingAtElapsed)
         assertTrue(s.generation > generation)
-        assertEquals(s, Policy.reduce(s, PolicyEvent.Readiness(ReadinessState.READY, 100, 3), 2))
+        assertEquals(s, observe(s, ReadinessState.READY, 100, 3, at = 2))
         assertEquals(s, Policy.reduce(s, PolicyEvent.Deadline(generation), 999999))
     }
 
     @Test fun duplicatesAndReadOnlyStatusKeepTheirExistingSemantics() {
         val s =
-            Policy.reduce(
-                PolicySnapshot(mode = OperatingMode.AUTO),
-                PolicyEvent.Readiness(ReadinessState.READY, 100, 1),
-                0,
-            )
-        val duplicate = Policy.reduce(s, PolicyEvent.Readiness(ReadinessState.READY, 100, 2), 1)
+            observe(PolicySnapshot(mode = OperatingMode.AUTO), ReadinessState.READY, 100, 1, at = 0)
+        val duplicate = observe(s, ReadinessState.READY, 100, 2, at = 1)
         assertEquals(s.generation, duplicate.generation)
         assertEquals(s.pendingAtElapsed, duplicate.pendingAtElapsed)
         assertTrue(
@@ -84,12 +76,24 @@ class ObservationOrderingTest {
         )
         assertEquals(
             OperatingMode.FORCE_REAL,
-            Policy
-                .reduce(
-                    s.copy(mode = OperatingMode.FORCE_REAL),
-                    PolicyEvent.Readiness(ReadinessState.READY, 101, 3),
-                    2,
-                ).mode,
+            observe(s.copy(mode = OperatingMode.FORCE_REAL), ReadinessState.READY, 101, 3, at = 2).mode,
         )
     }
+}
+
+/** Exercise the same authorization, watermark update and source event as a single default integration. */
+internal fun observe(
+    state: PolicySnapshot,
+    readiness: ReadinessState,
+    time: Long,
+    sequence: Long = time,
+    at: Long,
+): PolicySnapshot {
+    val token = "a".repeat(64)
+    val command = AutomationCommand.entries.single { it.readinessState == readiness }
+    val request = ExternalRequest(AutomationCommand.API_VERSION, token, command.wireName, time, sequence)
+    val result = CommandAuth.authorize(true, token, request, time, state.lastSequence,
+        state.lastEventTime, state.readiness)
+    if (!result.accepted) return state
+    return Policy.reduce(state.consumeDefault(request), PolicyEvent.SourceReadiness(readiness), at)
 }

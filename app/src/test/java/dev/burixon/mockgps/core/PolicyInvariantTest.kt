@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
-class BetaSafetyTest {
+class PolicyInvariantTest {
     @Test fun repeatedManualStartDoesNotRestartAnAdmittedSession() {
         val started = Policy.reduce(PolicySnapshot(mode = OperatingMode.AUTO), PolicyEvent.ManualStart, 0)
         assertTrue(started.desired)
@@ -29,13 +29,13 @@ class BetaSafetyTest {
             s = Policy.reduce(s, PolicyEvent.ManualStart, seq.toLong())
             val old = s.generation
             val readiness = if (random.nextBoolean()) ReadinessState.BLOCKED else ReadinessState.UNKNOWN
-            s = Policy.reduce(s, PolicyEvent.Readiness(readiness, 1000, seq.toLong()), 2000)
+            s = observe(s, readiness, 1000, seq.toLong(), at = 2000)
             assertFalse(s.desired)
             assertNull(s.pendingAtElapsed)
             val stopped = s
             assertEquals(stopped, Policy.reduce(s, PolicyEvent.Confirm(old), 5000))
             assertEquals(stopped, Policy.reduce(s, PolicyEvent.Deadline(old), 5000))
-            assertEquals(stopped, Policy.reduce(s, PolicyEvent.Readiness(ReadinessState.READY, 1000, seq.toLong()), 5000))
+            assertEquals(stopped, observe(s, ReadinessState.READY, 1000, seq.toLong(), at = 5000))
         }
     }
 

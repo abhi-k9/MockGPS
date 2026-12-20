@@ -9,14 +9,14 @@ class PolicyTest {
     private fun reduce(s: PolicySnapshot, e: PolicyEvent, at: Long = now) = Policy.reduce(s, e, at)
     private fun auto() = reduce(PolicySnapshot(), PolicyEvent.SelectMode(OperatingMode.AUTO))
     private fun requestPending(s: PolicySnapshot = auto(), eventTime: Long = 1) =
-        reduce(s, PolicyEvent.Readiness(ReadinessState.READY, eventTime))
+        observe(s, ReadinessState.READY, eventTime, at = now)
     private fun confirmationReady(s: PolicySnapshot = requestPending()) =
         reduce(s, PolicyEvent.Deadline(s.generation), requireNotNull(s.pendingAtElapsed))
 
     @Test fun manualSessionIsStoppedByBlockedOrUnknownReadiness() {
         for (readiness in listOf(ReadinessState.BLOCKED, ReadinessState.UNKNOWN)) {
             val manual = reduce(auto(), PolicyEvent.ManualStart)
-            val stopped = reduce(manual, PolicyEvent.Readiness(readiness, 1))
+            val stopped = observe(manual, readiness, 1, at = now)
             assertFalse("$readiness must stop manual simulation", stopped.desired)
             assertEquals(OperatingMode.AUTO, stopped.mode)
             assertEquals(manual.generation + 1, stopped.generation)
@@ -118,7 +118,7 @@ class PolicyTest {
 
     @Test fun pauseCancelsDelayAndOldConfirmation() {
         for (before in listOf(requestPending(), confirmationReady())) {
-            val paused = reduce(before, PolicyEvent.Readiness(ReadinessState.BLOCKED, 2))
+            val paused = observe(before, ReadinessState.BLOCKED, 2, at = now)
             assertFalse(paused.desired)
             assertNull(paused.pendingAtElapsed)
             assertFalse(paused.needsConfirmation)
@@ -130,7 +130,7 @@ class PolicyTest {
 
     @Test fun unknownPauseCancelsDelayAndCannotRequestSimulation() {
         val pending = requestPending()
-        val unknown = reduce(pending, PolicyEvent.Readiness(ReadinessState.UNKNOWN, 2))
+        val unknown = observe(pending, ReadinessState.UNKNOWN, 2, at = now)
         assertNull(unknown.pendingAtElapsed)
         assertFalse(unknown.desired)
         assertFalse(unknown.needsConfirmation)
@@ -142,9 +142,9 @@ class PolicyTest {
         val pending = requestPending()
         var s = reduce(pending, PolicyEvent.SelectMode(OperatingMode.FORCE_REAL))
         for (event in listOf(
-            PolicyEvent.Readiness(ReadinessState.READY, 2),
-            PolicyEvent.Readiness(ReadinessState.BLOCKED, 3),
-            PolicyEvent.Readiness(ReadinessState.UNKNOWN, 4),
+            PolicyEvent.SourceReadiness(ReadinessState.READY),
+            PolicyEvent.SourceReadiness(ReadinessState.BLOCKED),
+            PolicyEvent.SourceReadiness(ReadinessState.UNKNOWN),
             PolicyEvent.Deadline(pending.generation),
             PolicyEvent.Confirm(pending.generation),
             PolicyEvent.Deadline(s.generation),
@@ -160,27 +160,27 @@ class PolicyTest {
     @Test fun returningToAutoRequiresFreshReadinessReconciliation() {
         var s = requestPending()
         s = reduce(s, PolicyEvent.SelectMode(OperatingMode.FORCE_REAL))
-        s = reduce(s, PolicyEvent.Readiness(ReadinessState.READY, 2))
+        s = observe(s, ReadinessState.READY, 2, at = now)
         s = reduce(s, PolicyEvent.SelectMode(OperatingMode.AUTO))
         assertEquals(ReadinessState.UNKNOWN, s.readiness)
         assertNull(s.pendingAtElapsed)
         assertFalse(s.desired)
-        assertEquals(s, reduce(s, PolicyEvent.Readiness(ReadinessState.READY, 2)))
-        assertNotNull(reduce(s, PolicyEvent.Readiness(ReadinessState.READY, 3)).pendingAtElapsed)
+        assertEquals(s, observe(s, ReadinessState.READY, 2, at = now))
+        assertNotNull(observe(s, ReadinessState.READY, 3, at = now).pendingAtElapsed)
     }
 
     @Test fun duplicateSnapshotsDoNotPostponeExistingDelay() {
         val first = requestPending()
-        val duplicate = reduce(first, PolicyEvent.Readiness(ReadinessState.READY, 2), now + 20_000)
+        val duplicate = observe(first, ReadinessState.READY, 2, at = now + 20_000)
         assertEquals(first.pendingAtElapsed, duplicate.pendingAtElapsed)
         assertEquals(first.generation, duplicate.generation)
         assertEquals(2, duplicate.lastEventTime)
     }
 
     @Test fun duplicateOrOutOfOrderEventsDoNotOverrideNewerPause() {
-        val s = reduce(requestPending(), PolicyEvent.Readiness(ReadinessState.BLOCKED, 3))
+        val s = observe(requestPending(), ReadinessState.BLOCKED, 3, at = now)
         for (eventTime in listOf(-10L, 0L, 1L, 2L, 3L)) {
-            assertEquals(s, reduce(s, PolicyEvent.Readiness(ReadinessState.READY, eventTime)))
+            assertEquals(s, observe(s, ReadinessState.READY, eventTime, at = now))
         }
     }
 
@@ -206,7 +206,7 @@ class PolicyTest {
         val old = requestPending()
         val recovered = reduce(old, PolicyEvent.Recover, 0)
         assertEquals(recovered, reduce(recovered, PolicyEvent.Deadline(old.generation), 500))
-        val fresh = reduce(recovered, PolicyEvent.Readiness(ReadinessState.READY, 2), 500)
+        val fresh = observe(recovered, ReadinessState.READY, 2, at = 500)
         assertEquals(120_500L, fresh.pendingAtElapsed)
     }
 
@@ -242,7 +242,7 @@ class PolicyTest {
         assertTrue(manual.desired)
         assertEquals(ServiceState.STARTING, manual.service)
         assertNull(manual.pendingAtElapsed)
-        val ready = reduce(manual, PolicyEvent.Readiness(ReadinessState.READY, 1))
+        val ready = observe(manual, ReadinessState.READY, 1, at = now)
         assertEquals(OperatingMode.MANUAL_MOCK, ready.mode)
         assertTrue(ready.desired)
         assertNull(ready.pendingAtElapsed) // No second automatic session is requested.
@@ -293,8 +293,8 @@ class PolicyTest {
     }
     @Test fun sameMillisecondPauseCancelsPendingStart() {
         val initial = auto()
-        val ready = reduce(initial, PolicyEvent.Readiness(ReadinessState.READY, 1000, 1))
-        val paused = reduce(ready, PolicyEvent.Readiness(ReadinessState.BLOCKED, 1000, 2))
+        val ready = observe(initial, ReadinessState.READY, 1000, 1, at = now)
+        val paused = observe(ready, ReadinessState.BLOCKED, 1000, 2, at = now)
         assertEquals(ReadinessState.BLOCKED, paused.readiness)
         assertNull(paused.pendingAtElapsed)
         assertFalse(paused.desired)
@@ -302,15 +302,15 @@ class PolicyTest {
     }
 
     @Test fun newerSafetySequenceSurvivesWallClockRollbackWithoutRegressingWatermark() {
-        val first = reduce(auto(), PolicyEvent.Readiness(ReadinessState.READY, 100_000, 1))
-        val second = reduce(first, PolicyEvent.Readiness(ReadinessState.BLOCKED, 1_000, 2))
+        val first = observe(auto(), ReadinessState.READY, 100_000, 1, at = now)
+        val second = observe(first, ReadinessState.BLOCKED, 1_000, 2, at = now)
         assertEquals(ReadinessState.BLOCKED, second.readiness)
         assertEquals(100_000, second.lastEventTime)
         assertEquals(2, second.lastSequence)
     }
 
     @Test fun newerWallTimeCannotReplayAnOldControlSequence() {
-        val first = reduce(auto(), PolicyEvent.Readiness(ReadinessState.BLOCKED, 1000, 10))
-        assertEquals(first, reduce(first, PolicyEvent.Readiness(ReadinessState.READY, 2000, 9)))
+        val first = observe(auto(), ReadinessState.BLOCKED, 1000, 10, at = now)
+        assertEquals(first, observe(first, ReadinessState.READY, 2000, 9, at = now))
     }
 }

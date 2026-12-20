@@ -129,13 +129,23 @@ object ControlCenter {
         current = { ensure(context) }, schedule = { schedule(context, it) })
 
     fun forceReal(context: Context) {
-        val s = ensure(context)
-        stopAndReport(context, s.copy(mode = OperatingMode.FORCE_REAL, desired = false, generation = s.generation + 1,
-            pendingAtElapsed = null, temporary = null, sessionEndsAtElapsed = null, result = "STOPPED"))
+        keepStopped(context, ensure(context))
     }
+
+    private fun keepStopped(context: Context, current: PolicySnapshot): Boolean {
+        // Even a repeated stop must invalidate outstanding callbacks and retry uncertain cleanup.
+        sources = freshSources(context)
+        return stopAndReport(context, current.invalidate(OperatingMode.FORCE_REAL, "STOPPED"))
+    }
+
     fun selectAuto(context: Context) {
-        resetReadiness(context, OperatingMode.AUTO)
+        val current = ensure(context)
+        val next = Policy.reduce(current, PolicyEvent.SelectMode(OperatingMode.AUTO), now())
+        if (next == current) return
+        sources = freshSources(context)
+        stopAndReport(context, next)
     }
+
     fun setDelay(context: Context, seconds: Long) {
         val current = ensure(context)
         if (current.delaySeconds == seconds) return
@@ -322,11 +332,7 @@ object ControlCenter {
     private fun resetReadiness(context: Context, mode: OperatingMode? = null): Boolean {
         val current = ensure(context)
         sources = freshSources(context)
-        return stopAndReport(context, current.copy(
-            mode = mode ?: current.mode,
-            desired = false, generation = current.generation + 1, temporary = null, sessionEndsAtElapsed = null,
-            pendingAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "RECONCILE_REQUIRED"
-        ))
+        return stopAndReport(context, current.invalidate(mode ?: current.mode, "RECONCILE_REQUIRED"))
     }
 
     fun chooseLocation(context: Context, latitude: Double, longitude: Double): Boolean {
@@ -392,15 +398,12 @@ object ControlCenter {
             try { IntegrationClients.consume(context, client, request.sequence, request.eventTime) }
             catch (_: RuntimeException) { forceReal(context); return AuthResult(false, "STORAGE_UNAVAILABLE") }
         }
-        val consumed = if (client == null) s.copy(lastEventTime = maxOf(s.lastEventTime, request.eventTime), lastSequence = request.sequence) else s
+        val consumed = if (client == null) s.consumeDefault(request) else s
         val persisted = when (command) {
-            AutomationCommand.STOP -> stopAndReport(context, consumed.copy(mode = OperatingMode.FORCE_REAL, desired = false,
-                    generation = s.generation + 1, pendingAtElapsed = null, temporary = null,
-                    sessionEndsAtElapsed = null, result = "STOPPED"))
+            AutomationCommand.STOP -> keepStopped(context, consumed)
             AutomationCommand.SELECT_PRESET -> {
                 sources = freshSources(context)
-                val ok = stopAndReport(context, consumed.copy(desired = false, generation = s.generation + 1, temporary = null,
-                    pendingAtElapsed = null, sessionEndsAtElapsed = null, readiness = ReadinessState.UNKNOWN, result = "PRESET_SELECTED"))
+                val ok = stopAndReport(context, consumed.invalidate(consumed.mode, "PRESET_SELECTED"))
                 if (!ok) false else try {
                     RoutePlayback.disable(context)
                     State.setLocation(context, requireNotNull(preset).point.latitude, preset.point.longitude)
