@@ -7,7 +7,8 @@ MockGPS has one Android app module. Pure Kotlin policy and provider interfaces k
 | `MainActivity`, `OverrideActivity`, secondary panels | Visible local consent, map, settings and timer controls. Display intention and observed injection separately. |
 | `ControlCenter` | Serialize inputs and effects on the main looper; persist decisions before starting, stopping or scheduling work. Reject stale generations after cleanup. |
 | `Policy`, `SourceAgreement` | Determine mode, desired state, source agreement and minimum delay. All configured readiness sources must agree. Safety observations invalidate older Ready evidence. |
-| `PendingStart` | Shared persistence/cleanup/deadline orchestration for broadcasts, shortcuts and reviewed requests. Repeated Ready observations do not stop active injection or register another alarm. |
+| `PendingStart`, `RequestDelivery` | `PendingStart` decides when a request needs cleanup or a delay. `RequestDelivery` cancels stale Android alarms, schedules the next check and posts a confirmation when needed. Repeated Ready observations leave active injection alone. |
+| `PolicyStore` | Persist mode, delay, generation, default credential counters and an interrupted-timer marker. Live injection, readiness and alarms require fresh evidence in each process. |
 | `OverridePolicy` | Monotonic timed overlay above ordinary readiness. Capture the policy to resume and continue applying source updates underneath. Force real and session limits take priority. |
 | `SessionDeadline` | Private alarm and process callback; recheck current elapsed deadlines on delivery. Use optional exact-alarm access when granted, otherwise disclose inexact expiry. |
 | `CommandAuth`, `IntegrationClients`, `AutomationShortcuts` | Strict typed requests, revocable capabilities, scopes, durable replay counters and independent one-use shortcut authority. No caller-supplied identity is trusted. |
@@ -21,7 +22,11 @@ A visible local action admits a location foreground service. Opted-in unattended
 
 The policy distinguishes selected mode, desired simulation, service admission, provider readiness, accepted injection and cleanup. None proves that other apps have discarded cached locations. While visible and stopped, the app can observe a fresh non-mock location sample timestamped after cleanup and report that observation separately, without retaining its coordinates.
 
-Route playback uses bounded UTF-8 GPX, rejects DTD/entity declarations before parsing, denies external entity resolution, limits XML depth/elements/points and validates every coordinate. Great-circle interpolation uses elapsed progress at a configured constant speed. Playback supplies speed, heading and altitude, disables drift and stops at completion. Each new injection session starts at the beginning; there is no automatic looping.
+## When a request is safe to run
+
+`MockGpsReceiver` checks the action and the exact extra types. `CommandAuth` checks the token, observation time and per-credential sequence. `ControlCenter` checks permissions, consumes the counter and combines readiness across enabled sources. A status query consumes no counter. Approval and its wall-clock cutoff are written together. Even a higher sequence from a different sender cannot revive a request observed before or during that consent change.
+
+A stop first invalidates the current generation. Cleanup then attempts both providers. If either removal is uncertain, `PolicySnapshot.afterCleanup` clears any pending start, override and session deadline. A failed write or failed cleanup cannot authorize another start. The next process uses the provider journal for recovery. The replay counter survives damage to unrelated settings. An unreadable counter requires credential rotation.
 
 ## Follow a manual start to the first fix
 
@@ -38,7 +43,7 @@ The worker returns the tokens that Android installed. The main looper saves them
 
 ## Follow a route from import to cleanup
 
-1. `MainActivity` opens the document picker and disables the playback menu during import. On the worker thread, `GpxRoute.read` limits the stream to 1 MiB before decoding UTF-8. `GpxRoute.parse` reads points and their direct elevation elements, then validates the geometry. Extension subtrees count toward the input limits.
+1. `MainActivity` opens the document picker and disables the playback menu during import. `RoutePanel` opens the granted content URI on its worker and cancels pending reads on destruction. `GpxRoute.read` limits the stream to 1 MiB before decoding UTF-8. Parsing rejects DTDs and external entities and limits depth, elements and points. `GpxRoute.parse` reads points and their direct elevation elements, then validates the geometry. Extension subtrees count toward the input limits.
 2. `RoutePlayback.Import` encodes the points on the worker. The main thread discards the result if the activity has closed. Otherwise it stops the current session and commits the new points with playback disabled and the old speed cleared. When the user confirms a speed, `ControlCenter.enableRoute` reloads the current route, resets readiness, selects Keep stopped and saves the origin and speed in metres per second.
 3. `MockLocationService.startInjection` loads one `RoutePlan` for the admitted session. The plan computes cumulative segment distances once. On each tick, `RoutePlan.at` uses elapsed time and a binary search for the first waypoint ahead of the travelled distance. Repeated waypoints have equal distances. The outgoing leg determines the heading at a turn.
 4. The service checks session expiry before publishing a fix. When playback reaches the endpoint, it sends a stationary fix at the final altitude to both providers. Successful publication triggers Force real and provider cleanup. Publication failure follows the existing service error path.
@@ -48,6 +53,8 @@ The worker returns the tokens that Android installed. The main looper saves them
 `ControlCenter.save` persists the transition, schedules its deadline, then notifies listeners on the main thread. The resumed activities render the snapshot. Only a visible, changing countdown schedules another UI update. Expiry and provider cleanup belong to `SessionDeadline` and the service. The main screen renders source names separately so countdown ticks skip that work. It releases its genuine-location subscription when simulation starts or the activity pauses. The diagnostic preview reads command history on demand. A status query or invalid command updates that history without refreshing the notification, tiles, widgets or activities.
 
 `PolicySnapshot.nextSessionDeadline` selects the earlier of the override and the maximum duration. The session limit wins ties because it selects Keep stopped. `SessionDeadline` keeps the awake-process callback scheduled if Android rejects an alarm and retries registration on the next scheduling request. An explicit End action also checks the limit before restoring a session, since an alarm can arrive late after sleep.
+
+The service rebuilds its ongoing notification only when the visible status or action identity changes. Timer actions carry the override ID so an old button cannot adjust a later timer.
 
 The main screen passes the selected point and injection state to `LocationMap`. Changing the point updates the GeoJSON source. Starting or stopping injection changes the marker color. A style reload reattaches the layers and redraws the current selection even if the point stayed the same.
 

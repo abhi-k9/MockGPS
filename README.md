@@ -16,28 +16,22 @@ Use a separate location client to verify the result. Stop an older simulator bef
 
 ## Controls
 
-- **Force real** stops simulation, cancels pending requests, and prevents automation from restarting it.
-- **Auto** allows enabled integrations to report readiness. A fresh request waits for the configured delay, then asks for confirmation by default. Optional unattended approval can start simulation automatically while the automation session is armed.
-- **Manual start** starts at your selected point while the app is visible. A paused integration blocks it; a new pause or unknown event stops it.
-- **Temporary override** simulates or stops for a chosen duration, then resumes the previous policy using automation updates received during the timer. Open the **MockGPS timer** Quick Settings tile to adjust it. The notification offers −5/+5 minute buttons while it shows the override countdown. Force real cancels the timer.
-- The **MockGPS mode** Quick Settings tile switches between Force real and Auto. Its status describes the app's state, not proof of genuine GPS reception.
+- **Keep stopped** (Force real in widgets and the API) stops simulation, cancels timers and pending requests, and prevents automation from restarting it.
+- **Allow simulation** (Auto) permits manual starts and fresh automation requests. A paused integration blocks manual starts. A new pause or unknown observation stops an ordinary session.
+- **Temporary override** simulates or stops for a chosen duration. On expiry the app applies any automation updates received during the timer. The **MockGPS timer** Quick Settings tile opens the timer controls. The notification offers −5/+5 minute adjustments when it shows the override countdown.
+- The **MockGPS mode** tile switches between Keep stopped and Allow simulation.
 
-Automation is optional and disabled by default. Tasker and other intent-capable apps use an authenticated command interface. For launcher and routine actions, enable **Settings → App shortcuts** in MockGPS, then reopen the host's action picker. This publishes Request simulation, Pause requests, Context unknown, Stop simulation, and Open status where supported. See the [setup and API reference](docs/AUTOMATION.md).
+Automation is optional and off by default. For [Tasker](tasker/README.md) or another intent sender, configure a private credential. For a compatible launcher or routine host, enable **Settings → App shortcuts** and reopen its action picker. The [automation guide](docs/AUTOMATION.md) explains approval, permissions and recovery.
 
 ## Home-screen widgets
 
-Long-press the home screen, choose **Widgets → MockGPS**, then add **MockGPS compact** or **MockGPS detailed**. Both support resizing and light/dark appearance; available sizes and previews depend on your launcher.
+Long-press the home screen and choose **Widgets → MockGPS**. Both widgets offer Force real, timer controls and a header that opens the app. **MockGPS compact** shows the last reported status and time. **MockGPS detailed** adds the mode, automation readiness and next deadline. Its adjustment buttons appear when the override expires before any session limit.
 
-- **Compact:** last reported simulation status, report time, Force real and a shortcut to the timer controls. Tap the header to open the app.
-- **Detailed:** adds mode, unattended-session readiness, combined source state, and the next reported deadline. The −5/+5 minute buttons appear when the override ends before the session limit or there is no limit. The session limit takes priority if both expire together. Timer opens the full duration/start/stop controls.
-
-Force real stops injection and keeps it stopped. Starting or resuming through Timer requires the existing visible controls and prerequisites. Widgets cannot silently select Auto, grant consent or recreate a foreground service. Neither widget displays coordinates, saved-location names, routes, credentials or integration labels.
-
-Widgets update when app state changes, with no periodic polling. The report timestamp matters: Android launchers can retain old views after process death or a force stop. The native countdown is based on the reported elapsed deadline and may appear overdue on a retained view; it is not proof of current injection. Tap the header or Open app to inspect current status. A stopped status does not verify a fresh genuine GPS fix.
+Widgets refresh when state changes. Launchers can retain an old report or countdown after a force stop. Check the timestamp and open the app to verify current status. Neither widget shows locations, route data, credentials or integration names.
 
 ## Unattended automation and change alerts
 
-**Settings → Unattended automation** is off by default. Enable it explicitly while MockGPS is open to prepare a foreground automation session. In Auto, a fresh request from every enabled source can then start simulation after the configured minimum delay without another tap. Force real remains the persistent override.
+**Settings → Unattended automation** is off by default. Enable it explicitly while MockGPS is open to prepare a foreground automation session. In **Allow simulation**, a fresh request from every enabled source can then start simulation after the configured minimum delay without another tap. **Keep stopped** still blocks starts.
 
 The session keeps Android's required ongoing notification even while waiting; no background-location permission is requested. After process death or a device reboot, reopen MockGPS to prepare the session and send fresh requests. The saved setting alone does not mean automation is armed. If the session is unavailable when a delay finishes, the request falls back to manual confirmation.
 
@@ -53,13 +47,13 @@ Set **Maximum simulation duration** to switch to **Keep stopped** when a session
 
 Open **Settings → Route playback → Import GPX route** and choose a UTF-8 file. Reopen **Route playback**, enable it and enter a speed in km/h. Tap **Allow simulation**, then **Start route playback**. The map marks the starting point. Selecting a fixed point disables playback, even if you pick the starting point again.
 
-Routes supply altitude and the current heading on each leg. Playback publishes a stationary fix at the final waypoint, then selects Force real. Only one continuous track segment or route is accepted (2–2000 points, up to 1 MiB). Importing or enabling playback stops the current session. Start playback separately when ready. Each new session plays from the beginning.
+Routes supply altitude and the current heading on each leg. Playback publishes a stationary fix at the final waypoint, then selects **Keep stopped**. Only one continuous track segment or route is accepted (2–2000 points, up to 1 MiB). Importing or enabling playback stops the current session. Start playback separately when ready. Each new session plays from the beginning.
 
 Timers use elapsed time, so changing the clock does not change their duration. Allow **alarms and reminders** for precise expiry during sleep; otherwise Android may deliver expiry late. Before publishing a fix, the service checks elapsed deadlines regardless of alarm delivery. A stopped override may resume late while Android is asleep. Process death, reboot or application replacement cancels interrupted timers and keeps simulation stopped. See [timer behavior](docs/AUTOMATION.md#temporary-overrides).
 
 ## Privacy
 
-No account, analytics, remote control server, or background-location permission is required. MockGPS saves selected coordinates, presets, an optional imported route and app settings locally, with backup and device transfer disabled. The online map uses OpenFreeMap; map requests disclose your network address and requested map area to that service. Notifications and automation status omit coordinates and credentials. Diagnostic reports contain only bounded, process-local event codes and state; preview the report before sharing it. Labels, coordinates, routes, credentials and device identifiers are excluded.
+No account, analytics, remote control server, or background-location permission is required. MockGPS saves selected coordinates, presets, an optional imported route, the last map view and settings locally, with backup and device transfer disabled. The online map uses OpenFreeMap; map requests disclose your network address and requested map area to that service. Genuine fixes stay in memory. Notifications and automation status omit coordinates and credentials. Diagnostic reports contain only bounded, process-local event codes and state; preview the report before sharing it. Labels, coordinates, routes, credentials and device identifiers are excluded.
 
 ## Development
 

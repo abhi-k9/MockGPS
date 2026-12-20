@@ -26,11 +26,11 @@ Preparing the session starts a location foreground service with Android's requir
 
 ## Explicit broadcast API
 
-Enable **Intent automation** in MockGPS and copy the credential privately. Use one serialized sender per credential, and keep its mutation counter persistent. This contract is independent of the calling app and its triggers. The optional [Tasker recipe](../tasker/README.md) implements the same contract.
+For a sender such as [Tasker](../tasker/README.md), prefer a separate credential with just the permissions it needs. To use the default credential, turn on **Settings → Default intent integration** and choose **Reveal credential**. Keep the token private.
 
 ### Integration credentials
 
-The **default intent integration** retains its existing credential and counter for compatibility. You can instead create separate credentials in **Integration credentials → Add integration**. Each has its own persistent counter, label, revocation and explicitly selected permissions:
+Open **Settings → Integration credentials → Add integration**. Each integration has a private token, a persistent counter, a label and its own permissions.
 
 | Permission | Commands |
 | --- | --- |
@@ -49,9 +49,7 @@ Send an **explicit broadcast** to:
 - Component: `dev.burixon.mockgps.MockGpsReceiver`
 - Action: `dev.abhik.mockgps.CONTROL`
 
-The current protocol is **version 3**. Earlier versions, including version 2, are rejected with `UNSUPPORTED_API`. Configure senders for this version and its generic commands.
-
-The five existing commands require exactly these five fields with these primitive types. `select_preset` additionally requires the sixth field `preset_id` described below; other extra fields are rejected:
+Protocol **3** requires the five typed fields below. Only `select_preset` takes a sixth field, `preset_id`. Extra fields are rejected.
 
 | Field | Type | Value |
 | --- | --- | --- |
@@ -74,7 +72,7 @@ The five existing commands require exactly these five fields with these primitiv
 
 The API cannot select Auto, supply arbitrary coordinates, change unattended consent, confirm a manual request, create a timed override, or start simulation directly. Preset selection is limited to saved locations approved in the app. The user selects or approves locations, chooses approval settings, and returns to Auto in MockGPS. The default credential needs **Default integration permissions → Allow approved preset selection** before it can use `select_preset`. Copy a preset ID from **Saved locations**; preset selection also disables route playback. Unapproved or missing IDs both return `PRESET_UNAVAILABLE`, without exposing coordinates or listing presets. A request accepted while Force real is selected cannot override it. There is no HTTP endpoint, webhook, or push subscription; use ordered broadcasts to query state.
 
-Events must be no more than 60 seconds old and cannot be future dated. A simulation request must not predate newer pause/unknown information. Re-evaluate the actual trigger after a stale-observation rejection; do not re-stamp an old event. A missing or uncertain result must be sent as `unknown`.
+Events must be no more than 60 seconds old and cannot be future dated. A simulation request must be newer than the last change to unattended consent and any conflicting observation from the sender. A higher counter cannot override either rule. After `STALE_OBSERVATION`, re-evaluate the actual trigger before sending another request. A missing or uncertain result must be sent as `unknown`.
 
 Initialize the persistent counter to `0` only for a newly issued credential. Persist the counter before dispatching a mutation. Never reset it while retaining the same credential. If ordering state is lost, revoke the credential, issue a new one, and deliberately initialize one new sender. Revocation also cancels pending automation. Anyone holding the token can use the interface, so keep configured automation backups private and avoid logging intent URIs or extras.
 
@@ -111,7 +109,7 @@ Initialize the result code to `-1`, not `0`, and require both code `0` and data 
 
 A `service` value of `STOPPED` can coexist with `automation_armed=true`: injection is stopped while the automation session remains ready.
 
-The response omits coordinates and credentials. These response fields are additive to protocol 3. Existing five-field requests are unchanged; only `select_preset` requires a sixth field. Clients should ignore unknown response fields and handle unknown future state values conservatively.
+The response omits coordinates and credentials. Ignore unknown fields and handle unfamiliar state values conservatively.
 
 | Rejection code | Meaning / recovery |
 | --- | --- |
@@ -124,7 +122,7 @@ The response omits coordinates and credentials. These response fields are additi
 | `EXPIRED_EVENT` | Observation is older than 60 seconds, negative, or future dated; re-evaluate the trigger. |
 | `INVALID_SEQUENCE` | Sequence must be nonnegative and less than `Long.MAX_VALUE`. |
 | `REPLAYED_EVENT` | Use the next persistently allocated counter; rotate the credential if ordering was lost. |
-| `STALE_OBSERVATION` | Request predates newer safety information, or ties a non-ready observation; obtain a fresh observation. |
+| `STALE_OBSERVATION` | Recheck the trigger after the latest consent change or conflicting observation. |
 | `SCOPE_DENIED` | This credential lacks the command’s permission. Configure a suitable credential locally. |
 | `PRESET_UNAVAILABLE` | Preset is missing or not approved for automation. |
 | `CREDENTIAL_STORAGE_FAILED` | Restore private storage and reopen the app before retrying. |
@@ -149,6 +147,7 @@ fun sendMockGpsCommand(
     command: String,
     observationTimeMillis: Long,
     sequence: Long,
+    presetId: String? = null,
     onResult: (accepted: Boolean, code: String?, state: Bundle?) -> Unit,
 ) {
     val request = Intent("dev.abhik.mockgps.CONTROL")
@@ -160,6 +159,9 @@ fun sendMockGpsCommand(
         .putExtra("command", command)
         .putExtra("event_time", observationTimeMillis) // Long
         .putExtra("seq", sequence) // Long
+    if (command == "select_preset") {
+        request.putExtra("preset_id", requireNotNull(presetId))
+    }
 
     context.sendOrderedBroadcast(
         request,
@@ -185,7 +187,7 @@ Intent-capable hosts can implement this same contract if they preserve the primi
 
 ### Make actions available to an automation host
 
-1. Open MockGPS, open **Settings**, and enable **App shortcuts**. This is off by default and is separate from **Intent automation**; no broadcast credential is needed for shortcuts.
+1. In MockGPS, enable **Settings → App shortcuts**. Shortcuts work independently of the default intent integration.
 2. Return to the MockGPS main screen so it can publish the shortcuts.
 3. Reopen the app/action picker in your automation host. In Samsung Modes and Routines, select MockGPS again to refresh the available actions.
 
@@ -207,13 +209,11 @@ Long-press the MockGPS launcher icon as a second check. If actions appear there 
 
 ### Shortcut contract
 
-Enable **App shortcuts** in MockGPS to publish standard Android shortcuts. Their IDs are `automation_request_simulation`, `automation_pause`, `automation_unknown`, `automation_stop`, and `automation_status` (status is included when the host supports five shortcuts). Request, pause, unknown, and stop require a host supporting at least four shortcuts. Hosts may expose these as app shortcuts; availability in Samsung Modes and Routines depends on device software and host support. This is not a Samsung-specific plugin API.
+The shortcut IDs are `automation_request_simulation`, `automation_pause`, `automation_unknown`, `automation_stop` and `automation_status`. The host needs four slots for the command shortcuts and a fifth for Open status.
 
-Choose your own triggers in the automation host, such as a schedule, an app profile, or a testing workflow. Manual mode requires local review before a delayed confirmation request. Unattended approval trusts the configured host to deliver current requests and skips those taps when the session is armed. In this mode, command shortcuts finish without opening the app; only Open status opens the UI. A shortcut cannot use a UI launch to prepare a missing automation session. Shortcuts do not supply timestamped observations, so do not queue old context changes. Returning to Auto requires fresh reconciliation; shortcut publication alone does not establish valid source state.
+Use the host’s shortcut picker. The private activity and its one-use tokens are internal. Disabling shortcuts revokes those tokens. A launcher can invoke a shortcut too, so the caller’s identity is unknown. Shortcuts have no observation timestamp. Choose a host that checks the current context and discards queued events.
 
-Shortcuts use a separate private, revocable authority and do not use the external-command token. Disabling the integration invalidates existing authority. A launcher can invoke a shortcut too, so invocation is not proof of the calling app's identity. Consume shortcuts through the host's standard shortcut support; their private activity, embedded one-use nonces, and intent extras are not a public direct-intent API.
-
-With unattended approval on, command shortcuts do not need the MockGPS screen. Their invisible activity has no task affinity, so Android cannot reuse the app's existing task by affinity and expose its map when dispatching a command. Open status deliberately opens the normal app task; manual approval can open it for review. If an automation host separately launches Open MockGPS or wakes the display, that behavior is controlled by the host. MockGPS does not request screen wake or lock-screen display access for these commands.
+Manual approval opens MockGPS for review. Unattended commands finish without opening the map or preparing a missing session. Open status intentionally opens the app. The host controls any additional screen wake or app launch.
 
 ## Temporary overrides
 
@@ -233,4 +233,4 @@ For example: active simulation → temporary Stop → automation Pause → expir
 
 ## Check on your device
 
-Test both approval modes: request, pause, unknown, pause during a pending delay, Force real, credential revocation, consent changes, reboot, and battery-restricted behavior. Manual requests must require their normal review/confirmation. Armed unattended requests must start only after the minimum delay and fresh source agreement. Stop the session or restart the app to check the unavailable-session fallback; no background event may recreate a missing service. Check each alert preference and blocked notification permission. Outside an explicit temporary simulation, pause and unknown must stop injection. Force real must always stop injection and cancel timers. Check timer Stop/resume with a pause and a later fresh request during the override, both ±5-minute actions, stale actions from an older timer, and process restart. Independently verify a fresh non-mock fix after stopping. Test with a throwaway automation credential and rotate it if logs or screenshots could have captured it.
+Use a disposable credential. Test both approval modes, the unavailable-session fallback, blocked notifications, revocation, delayed requests across a consent change and reboot. Confirm **Keep stopped** cancels timers and overrides every sender. Exercise both timer adjustment buttons, stale actions and a pause during a temporary stop. Verify a fresh non-mock fix in an independent client. Rotate the test credential if logs or screenshots could have captured it.

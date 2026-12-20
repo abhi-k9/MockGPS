@@ -11,7 +11,7 @@ cd MockGPS
 
 Install a JDK 21 that includes `javac`. The Gradle wrapper downloads the pinned Gradle distribution on first use. Choose one setup path.
 
-- **Android Studio (all platforms).** Open the cloned directory. Set the Gradle JDK to JDK 21. In **SDK Manager**, install Android SDK Platform 37.0, Android SDK Build-Tools 36.0.0, Android SDK Platform-Tools and NDK (Side by side) 28.2.13676358. Use **Show Package Details** to select specific versions. Sync the project, select the `app` run configuration, and choose the `debug` build variant.
+- **Android Studio (all platforms).** Open the cloned directory. Set the Gradle JDK to JDK 21. In **SDK Manager**, enable **Show Package Details** and install Platform-Tools plus the SDK platform, Build Tools and side-by-side NDK versions pinned under `mockgps.*` in [gradle.properties](../gradle.properties). Sync the project, select the `app` run configuration, and choose the `debug` build variant.
 - **Linux x86_64 command line.** Set the paths below for your machine. The bootstrap uses Bash, curl, unzip, and sha256sum. It accepts the Android SDK licenses during installation, so review Google’s terms first.
 
 ```sh
@@ -70,7 +70,11 @@ scripts/android-build.sh
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Run one of the two build scripts per change. Both include JVM tests and lint. A normal PR runs the Android checks without starting a device. For Android 17 device coverage, choose **Actions → Emulator checks → Run workflow** on GitHub. Gradle builds one x86_64 APK pair while the Vulkan device boots. The workflow runs the full focused suite on each KVM device in turn so the two software renderers never compete for CPU. Each map test verifies that the intended renderer actually loaded.
+Run one build script per change. Both include JVM tests and debug lint. A normal PR runs the Android checks without a device.
+
+For one combined GitHub check, select the branch in **Actions → Emulator checks → Run workflow** and enable **full_validation**. This adds Tasker checks, JVM tests, debug and release lint, the unsigned release build and a single run of Android storage, manifest and broadcast tests. It does not sign or publish anything. Leave the option off for focused renderer, control and provider checks.
+
+Both options build one x86_64 APK pair while the first device boots. Each map test asserts the actual renderer. The Vulkan and OpenGL devices run sequentially so their software GPUs do not compete for CPU.
 
 On PR updates and merge commits, `scripts/android-ci-inputs.sh` compares the current tracked files against a successful same-repository PR check. Only Markdown in the project root and `docs/` is excluded. A match skips SDK provisioning and Gradle. Tasker checks still run. Missing metadata, changes to build inputs, manual Android runs and reruns all trigger full validation. Tagged releases always build and test independently. The workflow reads job metadata and never reuses PR build artifacts.
 
@@ -80,7 +84,7 @@ JVM results are in `app/build/test-results/testDebugUnitTest/` and lint reports 
 
 ## Check Android 17 compatibility
 
-MockGPS compiles against and targets API 37. Android 10 (API 29) remains the minimum. To check both ends of that range on Linux, use `--with-emulator 37` and `--with-emulator 29` in the SDK setup script. Both use Android base images. Use an unlocked, disposable emulator because the provider tests change mock location access and app settings.
+MockGPS targets API 37. The compile SDK can use a newer minor revision than the Android 17 emulator image (`android-37.0`). Android 10 (API 29) remains the minimum. To check both ends of that range on Linux, use `--with-emulator 37` and `--with-emulator 29` in the SDK setup script. Both use Android base images. Use an unlocked, disposable emulator because the provider tests change mock location access and app settings.
 
 Check acceleration before booting. On Linux, KVM provides CPU acceleration. SwiftShader handles graphics separately and works without a physical GPU.
 
@@ -97,9 +101,9 @@ scripts/check-emulator.sh emulator-5554 --prebuilt
 scripts/check-emulator.sh emulator-5554 --installed map
 ```
 
-Choose one invocation. By default the script builds a debug APK for the emulator's CPU architecture and installs both APKs. Add `map`, `controls` or `providers` to select a group. Omit `--prebuilt` and `--installed` after changing the app or tests. These flags trust the existing files or installed packages. A normal debug or release build still packages all four architectures.
+Choose one invocation. By default the script builds a debug APK for the emulator's CPU architecture and installs both APKs. The default groups are `map`, `controls` and `providers`. Name a group to run it alone, or select `boundaries` for the separate storage, manifest and IPC suite. Omit `--prebuilt` and `--installed` after changing the app or tests. These flags trust the existing files or installed packages. A normal debug or release build still packages all four architectures.
 
-The Bash script requires `adb` and GNU `timeout`. It builds and installs the debug APKs, then runs three groups independently so a native crash cannot hide the other results. A timeout, crash or empty test run fails the check. The defaults are 180 seconds per install and 300 seconds per group. Set `MOCKGPS_INSTALL_TIMEOUT` and `MOCKGPS_TEST_TIMEOUT` in seconds for a slower host.
+The Bash script requires `adb` and GNU `timeout`. It runs each group in its own process so a native crash cannot hide other results. A timeout, crash or empty test run fails the check. The defaults are 180 seconds per install and 300 seconds per group. Set `MOCKGPS_INSTALL_TIMEOUT` and `MOCKGPS_TEST_TIMEOUT` in seconds for a slower host.
 
 The map test renders a solid color with the native MapLibre renderer and checks coordinate projection across the date line. It uses a local style so a tile outage cannot decide the result. Check online tiles separately. The other tests cover widget layout, localized editors, route recovery, authenticated broadcasts and cleanup of both mock providers.
 
@@ -134,8 +138,19 @@ Use a disposable emulator with MockGPS selected as the mock location app. Exerci
 
 ## Dependencies
 
-Versions live in `gradle/libs.versions.toml`; checksums live in `gradle/verification-metadata.xml`. Normal builds use strict dependency verification. For an intentional dependency update, obtain artifacts from the configured Google/Maven Central repositories, inspect Gradle's verification report, independently verify new checksums, and review the metadata diff before committing it. Do not turn verification off or accept an unknown checksum merely to make a build pass.
+Application and Android Gradle Plugin versions live in [libs.versions.toml](../gradle/libs.versions.toml). [build-tool-security.properties](../gradle/build-tool-security.properties) pins patched versions on the plugin and isolated `androidLintTool` classpaths, including a Kotlin plugin patched for GHSA-r937-wjx7-w2jp. Inspect both graphs when upgrading. Local Kotlin compilation is incremental. Gradle build and configuration caches remain off.
 
-Targeted build-tool security versions live in `gradle/build-tool-security.properties`. The root build applies these to AGP's buildscript classpath and the separate `androidLintTool` configuration, without changing app runtime dependencies. When updating tooling, inspect both resolved graphs; a patched buildscript does not patch lint automatically. Build and Kotlin caches remain disabled while the bundled Kotlin plugin's build-cache deserialization advisory is unresolved.
+For an intentional update, resolve all variants and lint from a clean `GRADLE_USER_HOME`. A warm cache can hide parent POMs and BOM metadata. Compare added SHA-256 values against independent downloads from Google Maven or Maven Central. Keep verified AAPT2 binaries for Linux, macOS and Windows. Review [verification-metadata.xml](../gradle/verification-metadata.xml) and repeat a clean build with strict verification before merging. Never accept an unfamiliar checksum just to unblock a build.
+
+## Stabilization checklist
+
+Use `git ls-files` to include new files and exclude reconstructed outputs. Review the diff against the last tested commit, including deletions and renames.
+
+- [ ] Trace consent, replay ordering, recovery, provider ownership and timed overrides through policy, Android adapters and tests.
+- [ ] Check map lifetimes, both native renderers, coordinate entry, route import, ongoing notifications, widgets and tiles.
+- [ ] Compare exported components, permissions, backup exclusions and private data handling with [SECURITY.md](../SECURITY.md).
+- [ ] Verify the SDK pins, dependency graph, wrapper, Gradle checksums and workflow action revisions. Exercise scripts from a clean checkout.
+- [ ] Compare Tasker, API examples and documented labels with the receiver and resources. Check links, release instructions, licenses and attribution.
+- [ ] Run the local checks and record device results separately. Use the combined workflow when Android 17 device coverage is needed.
 
 Keep generated APKs, local SDK paths, keystores, and configured automation exports out of Git. Debug APKs use a development key; release signing is documented in [RELEASING.md](RELEASING.md).
