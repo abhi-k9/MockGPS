@@ -1,7 +1,13 @@
 name: Emulator checks
 
 # Run explicitly for device-sensitive changes. Ordinary PRs never boot an emulator.
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      full_validation:
+        description: Include JVM tests, lint, unsigned release build, Tasker and Android storage checks
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,7 +19,7 @@ concurrency:
 jobs:
   renderers:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -26,11 +32,18 @@ jobs:
         run: scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator 37
       - name: Build once and check both renderers
         shell: bash
+        env:
+          FULL_VALIDATION: ${{ inputs.full_validation }}
         run: |
           set -euo pipefail
           adb start-server
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Pmockgps.emulatorAbi=x86_64 \
-            --dependency-verification=strict --max-workers=2 --console=plain &
+          if [[ "$FULL_VALIDATION" == true ]]; then
+            node scripts/test-tasker-dispatch.cjs
+            scripts/android-build.sh -Pmockgps.emulatorAbi=x86_64 :app:lintRelease &
+          else
+            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Pmockgps.emulatorAbi=x86_64 \
+              --dependency-verification=strict --max-workers=2 --console=plain &
+          fi
           build=$!
           failed=0
           check_device() {
@@ -46,7 +59,7 @@ jobs:
               -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator \
               -feature "$feature" > "$log" 2>&1 &
             local pid=$! deadline=$((SECONDS + 150))
-            until timeout 10 adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | grep -q '^1'; do
+            until [[ $(timeout 10 adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null) == 1* ]]; do
               if ! kill -0 "$pid" 2>/dev/null || ((SECONDS >= deadline)); then
                 tail -60 "$log" >&2
                 return 1
@@ -66,6 +79,10 @@ jobs:
               timeout 15 adb -s "$serial" shell dumpsys window | grep mCurrentFocus || true
               timeout 15 adb -s "$serial" logcat -d -s AndroidRuntime:E TestRunner:E | tail -40 || true
               tail -20 "$log"
+            fi
+            # Storage and IPC checks are renderer-independent. Run them once against the installed APKs.
+            if [[ "$FULL_VALIDATION" == true && "$name" == VULKAN ]]; then
+              scripts/check-emulator.sh "$serial" --installed boundaries || failed=1
             fi
             timeout 15 adb -s "$serial" logcat -d -s MapRenderingTest:I MockGPS:W | tail -12 || true
             timeout 10 adb -s "$serial" emu kill || kill "$pid" || true

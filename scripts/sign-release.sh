@@ -12,6 +12,7 @@ fi
 : "${MOCKGPS_SIGNING_KEY_PASSWORD:?Set release key password}"
 : "${MOCKGPS_SIGNING_STORE_PASSWORD:?Set release store password}"
 source "$(dirname -- "${BASH_SOURCE[0]}")/android-sdk-versions.sh"
+sdk_build_tools=$(android_version buildTools)
 build_tools="$ANDROID_HOME/build-tools/$sdk_build_tools"
 [[ -x "$build_tools/apksigner" && -x "$build_tools/zipalign" ]] || {
   echo "Android build tools $sdk_build_tools are required." >&2; exit 2;

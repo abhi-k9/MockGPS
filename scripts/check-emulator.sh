@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 usage() {
-  echo 'Usage: scripts/check-emulator.sh emulator-5554 [--prebuilt|--installed] [map|controls|providers]' >&2
+  echo 'Usage: scripts/check-emulator.sh emulator-5554 [--prebuilt|--installed] [map|controls|providers|boundaries]' >&2
   exit 2
 }
 serial=${1:-}
@@ -15,7 +15,7 @@ suite=all
 for arg in "$@"; do
   case "$arg" in
     --prebuilt|--installed) [[ "$mode" == build ]] || usage; mode=${arg#--} ;;
-    map|controls|providers) [[ "$suite" == all ]] || usage; suite=$arg ;;
+    map|controls|providers|boundaries) [[ "$suite" == all ]] || usage; suite=$arg ;;
     *) usage ;;
   esac
 done
@@ -85,4 +85,7 @@ run_group map "$pkg.MapRenderingInstrumentationTest" "${renderer_args[@]}"
 run_group controls "$pkg.PlaybackControlsInstrumentationTest"
 run_group providers \
   "$provider_tests#authenticatedBlockedBroadcastStopsRealManualServiceAndRejectsLateCallbacks,$provider_tests#temporaryStopRestoresManualSessionButUsesNewPauseEvidence"
+if [[ "$suite" == boundaries ]]; then
+  run_group boundaries "$pkg.BoundaryInstrumentationTest"
+fi
 exit "$failed"

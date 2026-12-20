@@ -10,6 +10,3 @@ android_version() {
   fi
   printf '%s\n' "$version"
 }
-sdk_platform=$(android_version platform)
-sdk_build_tools=$(android_version buildTools)
-sdk_ndk=$(android_version ndk)

@@ -15,6 +15,8 @@ if [[ ! "$java_version" =~ javac\ 21([.[:space:]]|$) ]]; then
   exit 2
 fi
 source scripts/android-sdk-versions.sh
+sdk_platform=$(android_version platform)
+sdk_build_tools=$(android_version buildTools)
 android_sdk_path=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
 if [[ -z "$android_sdk_path" || ! -f "$android_sdk_path/platforms/android-$sdk_platform/android.jar" || ! -d "$android_sdk_path/build-tools/$sdk_build_tools" ]]; then
   echo "Set ANDROID_HOME to an Android SDK containing platforms;android-$sdk_platform and build-tools;$sdk_build_tools." >&2

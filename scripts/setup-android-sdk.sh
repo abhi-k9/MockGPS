@@ -57,6 +57,9 @@ export PATH="$tools_dir/bin:$sdk_root/platform-tools:$sdk_root/emulator:$JAVA_HO
 mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/android-sdk-versions.sh"
+sdk_platform=$(android_version platform)
+sdk_build_tools=$(android_version buildTools)
+sdk_ndk=$(android_version ndk)
 packages=("platforms;android-$sdk_platform" "build-tools;$sdk_build_tools" 'platform-tools' "ndk;$sdk_ndk")
 if [[ "$with_emulator" == --with-emulator ]]; then
   packages+=('emulator' "$image")
