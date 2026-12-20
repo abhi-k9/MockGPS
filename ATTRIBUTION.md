@@ -1,6 +1,6 @@
 # Attribution
 
-MockGPS is derived from [abhi-k9/MockGPS2](https://github.com/abhi-k9/MockGPS2), which is based on [BuriXon-code/MockGPS](https://github.com/BuriXon-code/MockGPS). Original copyright © 2026 Kamil BuriXon Burek. The original GPL-3.0 license is retained in [LICENSE](LICENSE).
+MockGPS is derived from abhi-k9/MockGPS2, which is based on [BuriXon-code/MockGPS](https://github.com/BuriXon-code/MockGPS). Original copyright © 2026 Kamil BuriXon Burek. The original GPL-3.0 license is retained in [LICENSE](LICENSE).
 
 Runtime dependencies include AndroidX and Material Components (Apache-2.0), and MapLibre Native Android (BSD-2-Clause). Their bundled third-party licenses and notices continue to apply.
 

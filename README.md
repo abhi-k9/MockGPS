@@ -61,4 +61,4 @@ To build MockGPS from source, follow the [developer guide](docs/DEVELOPMENT.md).
 
 For signing and distribution, see [release signing](docs/RELEASING.md). For security reports and the app’s trust boundaries, see [security](SECURITY.md).
 
-Licensed under [GPL-3.0](LICENSE). Derived from [MockGPS2](https://github.com/abhi-k9/MockGPS2) and [BuriXon-code/MockGPS](https://github.com/BuriXon-code/MockGPS). See [attribution](ATTRIBUTION.md).
+Licensed under [GPL-3.0](LICENSE). See [attribution](ATTRIBUTION.md) for project origins, contributors and third-party notices.
