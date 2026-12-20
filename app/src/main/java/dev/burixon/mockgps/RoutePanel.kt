@@ -1,6 +1,8 @@
 package dev.burixon.mockgps
 
+import android.content.ContentResolver
 import android.net.Uri
+import android.os.CancellationSignal
 import android.widget.EditText
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -11,8 +13,8 @@ import java.util.concurrent.Executors
 internal class RoutePanel(private val activity: AppCompatActivity, private val changed: () -> Unit) {
     private val worker = Executors.newSingleThreadExecutor()
     private var closed = false
-    var importing = false
-        private set
+    private var cancellation: CancellationSignal? = null
+    val importing: Boolean get() = cancellation != null
     fun show(import: () -> Unit) {
         if (closed || importing) return
         val route = try {
@@ -51,14 +53,21 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
 
     fun importRoute(uri: Uri) {
         if (closed || importing) return
-        importing = true
+        val signal = CancellationSignal()
+        cancellation = signal
         changed()
         worker.execute {
             val result = runCatching {
-                requireNotNull(activity.contentResolver.openInputStream(uri)).use { RoutePlayback.Import(it) }
+                // OpenDocument returns a provider grant. Never treat a picker result as a local path.
+                require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+                val file = activity.contentResolver.openAssetFileDescriptor(uri, "r", signal)
+                requireNotNull(file).use {
+                    require(it.length <= dev.burixon.mockgps.core.GpxRoute.MAX_BYTES)
+                    it.createInputStream().use { stream -> RoutePlayback.Import(stream) }
+                }
             }
             activity.runOnUiThread {
-                importing = false
+                cancellation = null
                 if (closed || activity.isDestroyed || activity.isFinishing) return@runOnUiThread
                 val imported = result.getOrNull()
                 if (imported == null) {
@@ -104,5 +113,9 @@ internal class RoutePanel(private val activity: AppCompatActivity, private val c
         }
         changed()
     }
-    fun close() { closed = true; worker.shutdownNow() }
+    fun close() {
+        closed = true
+        cancellation?.cancel()
+        worker.shutdownNow()
+    }
 }

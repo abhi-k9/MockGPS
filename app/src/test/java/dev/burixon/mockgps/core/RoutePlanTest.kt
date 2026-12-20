@@ -74,6 +74,24 @@ class RoutePlanTest {
         assertThrows(java.nio.charset.CharacterCodingException::class.java) { GpxRoute.read(broken.inputStream()) }
     }
 
+    @Test fun rejectLanguageSpecificNumbersAndMixedElevationContent() {
+        fun route(lat: String, elevation: String = "3") =
+            "<gpx><rte><rtept lat='$lat' lon='0'><ele>$elevation</ele></rtept><rtept lat='0' lon='1'/></rte></gpx>"
+        assertEquals(0.001, GpxRoute.parse(route("1e-3")).first().point.latitude, 0.0)
+        for (value in listOf("0x1p0", "3f", "1D", "7".repeat(401))) {
+            assertThrows(IllegalArgumentException::class.java) { GpxRoute.parse(route(value)) }
+        }
+        assertThrows(IllegalArgumentException::class.java) { GpxRoute.parse(route("1", "1<x/>2")) }
+    }
+
+    @Test fun aBrokenDocumentStreamCannotSpinWithoutProgress() {
+        val stream = object : java.io.InputStream() {
+            override fun read() = -1
+            override fun read(buffer: ByteArray, offset: Int, length: Int) = 0
+        }
+        assertThrows(IllegalArgumentException::class.java) { GpxRoute.read(stream) }
+    }
+
     @Test fun malformedUnboundedAndEntityInputIsRejected() {
         val invalid = listOf(
             "<!DOCTYPE gpx SYSTEM 'https://example.invalid/file'><gpx/>",

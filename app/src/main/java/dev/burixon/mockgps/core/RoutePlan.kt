@@ -17,7 +17,7 @@ data class RouteFrame(val point: Coordinates, val altitude: Double, val speed: F
 /** Constant-speed great-circle playback with monotonic progress and no looping or teleport on completion. */
 class RoutePlan(points: List<RoutePoint>, val speedMetersPerSecond: Double) {
     val points: List<RoutePoint> = points.toList()
-    private val cumulative = DoubleArray(points.size)
+    private val cumulative = DoubleArray(this.points.size)
     val distanceMeters: Double get() = cumulative.last()
     init {
         require(points.size in 2..2000 && speedMetersPerSecond.isFinite() && speedMetersPerSecond in 0.1..100.0)
@@ -79,6 +79,16 @@ class RoutePlan(points: List<RoutePoint>, val speedMetersPerSecond: Double) {
 
 object GpxRoute {
     const val MAX_BYTES = 1_048_576
+    // Only ordinary numbers from GPX are accepted. JVM numeric conversions also
+    // accept language-specific literals such as 0x1p0 and 3f.
+    private val decimal = Regex("""[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?""")
+
+    private fun number(value: String?): Double {
+        require(value != null && value.length <= 400)
+        val text = value.trim()
+        require(decimal.matches(text))
+        return text.toDouble().also { require(it.isFinite()) }
+    }
     /** Bound the original bytes even for document providers that do not declare a length. */
     fun read(stream: InputStream): List<RoutePoint> {
         val output = ByteArrayOutputStream()
@@ -87,7 +97,7 @@ object GpxRoute {
             check(!Thread.currentThread().isInterrupted)
             val count = stream.read(buffer)
             if (count < 0) break
-            require(output.size() + count <= MAX_BYTES)
+            require(count > 0 && output.size() + count <= MAX_BYTES)
             output.write(buffer, 0, count)
         }
         // A fresh decoder rejects malformed UTF-8 instead of replacing bytes with a placeholder.
@@ -112,9 +122,11 @@ object GpxRoute {
         val handler = object : DefaultHandler() {
             override fun resolveEntity(publicId: String?, systemId: String?): InputSource = throw SAXException("External entities forbidden")
             override fun startElement(uri: String?, localName: String?, qName: String?, attributes: org.xml.sax.Attributes) {
+                check(!Thread.currentThread().isInterrupted)
                 val tag = localName?.takeIf { it.isNotEmpty() } ?: qName.orEmpty()
                 require(++elements <= 12_000 && stack.size < 32)
                 val parent = stack.lastOrNull()
+                require(parent != "ele") // An elevation must contain a single numeric text value.
                 val element = when {
                     parent == null -> {
                         require(tag == "gpx")
@@ -132,7 +144,7 @@ object GpxRoute {
                 if (element == "trkseg" || element == "rte") require(++paths == 1)
                 if (element == "trkpt" || element == "rtept") {
                     require(points.size < 2000 && current == null)
-                    current = Coordinates(attributes.getValue("lat").toDouble(), attributes.getValue("lon").toDouble()).also { require(it.valid) }
+                    current = Coordinates(number(attributes.getValue("lat")), number(attributes.getValue("lon"))).also { require(it.valid) }
                     altitude = 0.0
                 }
                 if (element == "ele") elevation.clear()
@@ -143,7 +155,7 @@ object GpxRoute {
             }
             override fun endElement(uri: String?, localName: String?, qName: String?) {
                 when (stack.removeLast()) {
-                    "ele" -> if (current != null) altitude = elevation.toString().trim().toDouble().also { require(it.isFinite() && it in -12_000.0..100_000.0) }
+                    "ele" -> if (current != null) altitude = number(elevation.toString()).also { require(it in -12_000.0..100_000.0) }
                     "trkpt", "rtept" -> { points.add(RoutePoint(requireNotNull(current), altitude)); current = null }
                 }
             }
