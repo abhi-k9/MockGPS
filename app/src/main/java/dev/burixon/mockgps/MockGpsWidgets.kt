@@ -13,19 +13,12 @@ import android.os.SystemClock
 import android.text.format.DateUtils
 import android.view.View
 import android.widget.RemoteViews
-import androidx.core.net.toUri
 import dev.burixon.mockgps.core.*
 
-class CompactWidgetProvider : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = MockGpsWidgets.updateNow(context)
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = MockGpsWidgets.updateNow(context)
-    override fun onReceive(context: Context, intent: Intent) {
-        super.onReceive(context, intent)
-        if (intent.action in MockGpsWidgets.configurationActions) MockGpsWidgets.updateNow(context)
-    }
-}
+class CompactWidgetProvider : MockGpsWidgetProvider()
+class DetailedWidgetProvider : MockGpsWidgetProvider()
 
-class DetailedWidgetProvider : AppWidgetProvider() {
+abstract class MockGpsWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = MockGpsWidgets.updateNow(context)
     override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) = MockGpsWidgets.updateNow(context)
     override fun onReceive(context: Context, intent: Intent) {
@@ -70,29 +63,28 @@ internal object MockGpsWidgets {
         val model = WidgetPresentation.from(s)
         val updated = context.getString(R.string.widget_updated, DateUtils.formatDateTime(context,
             System.currentTimeMillis(), DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE))
+        val status = context.getString(when (model.status) {
+            WidgetStatus.ACTIVE -> R.string.widget_active
+            WidgetStatus.STARTING -> R.string.widget_starting
+            WidgetStatus.ERROR -> R.string.widget_error
+            WidgetStatus.UNVERIFIED -> R.string.widget_unverified
+            WidgetStatus.CONFIRMATION -> R.string.widget_confirmation
+            WidgetStatus.WAITING -> R.string.widget_waiting
+            WidgetStatus.TEMPORARY_STOP -> R.string.widget_temporary_stop
+            WidgetStatus.KEEP_STOPPED -> R.string.widget_keep_stopped
+            WidgetStatus.STOPPED -> R.string.widget_stopped
+        })
+        val open = PendingIntent.getActivity(context, 3100, Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val timer = PendingIntent.getActivity(context, 3101, Intent(context, OverrideActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val stop = AutomationStopReceiver.pendingIntent(context)
         for ((ids, layout) in bound) {
             if (ids.isEmpty()) continue
             val views = RemoteViews(context.packageName, layout)
-            val status = context.getString(when (model.status) {
-                WidgetStatus.ACTIVE -> R.string.widget_active
-                WidgetStatus.STARTING -> R.string.widget_starting
-                WidgetStatus.ERROR -> R.string.widget_error
-                WidgetStatus.UNVERIFIED -> R.string.widget_unverified
-                WidgetStatus.CONFIRMATION -> R.string.widget_confirmation
-                WidgetStatus.WAITING -> R.string.widget_waiting
-                WidgetStatus.TEMPORARY_STOP -> R.string.widget_temporary_stop
-                WidgetStatus.KEEP_STOPPED -> R.string.widget_keep_stopped
-                WidgetStatus.STOPPED -> R.string.widget_stopped
-            })
             views.setTextViewText(R.id.widgetStatus, status)
             views.setTextViewText(R.id.widgetUpdated, updated)
             views.setContentDescription(R.id.widgetHeader, context.getString(R.string.widget_accessible_status, status, updated))
-            val open = PendingIntent.getActivity(context, 3100, Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val timer = PendingIntent.getActivity(context, 3101, Intent(context, OverrideActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val stop = PendingIntent.getBroadcast(context, 3102, Intent(context, AutomationStopReceiver::class.java)
-                .setAction(AutomationStopReceiver.ACTION), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             views.setOnClickPendingIntent(R.id.widgetHeader, open)
             views.setOnClickPendingIntent(R.id.widgetStop, stop)
             views.setOnClickPendingIntent(R.id.widgetTimer, timer)
@@ -122,16 +114,15 @@ internal object MockGpsWidgets {
                 views.setViewVisibility(R.id.widgetCountdown, if (model.deadline != null) View.VISIBLE else View.GONE)
                 views.setChronometerCountDown(R.id.widgetCountdown, true)
                 views.setChronometer(R.id.widgetCountdown, model.deadline ?: SystemClock.elapsedRealtime(), null, model.deadline != null)
-                val adjustable = s.temporary != null && model.deadlineKind == WidgetDeadline.OVERRIDE
-                for ((id, action, request) in listOf(Triple(R.id.widgetReduce, "reduce", 3103), Triple(R.id.widgetExtend, "extend", 3104))) {
-                    views.setViewVisibility(id, if (adjustable) View.VISIBLE else View.GONE)
-                    // Timer-specific identity means an old launcher view cannot adjust a replacement.
-                    val intent = Intent(context, OverrideActionReceiver::class.java).setAction(action)
-                        .setData("mockgps://widget/${s.temporary?.id}/$action".toUri())
-                        .putExtra("session", s.temporary?.id ?: -1)
-                    views.setOnClickPendingIntent(id, PendingIntent.getBroadcast(context, request, intent,
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+                val adjustable = s.temporary?.takeIf { model.deadlineKind == WidgetDeadline.OVERRIDE }
+                fun setAdjustment(id: Int, extend: Boolean) {
+                    views.setViewVisibility(id, if (adjustable == null) View.GONE else View.VISIBLE)
+                    views.setOnClickPendingIntent(id, adjustable?.let {
+                        OverrideActionReceiver.adjustment(context, it.id, extend)
+                    })
                 }
+                setAdjustment(R.id.widgetReduce, extend = false)
+                setAdjustment(R.id.widgetExtend, extend = true)
             }
             runCatching { manager.updateAppWidget(ids, views) }
         }

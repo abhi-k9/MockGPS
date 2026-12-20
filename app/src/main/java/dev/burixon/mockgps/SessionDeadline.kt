@@ -5,6 +5,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -71,11 +72,25 @@ class SessionDeadlineReceiver : BroadcastReceiver() {
 }
 
 class OverrideActionReceiver : BroadcastReceiver() {
+    companion object {
+        const val STEP_MILLIS = 5 * 60_000L
+        private const val EXTEND = "extend"
+        private const val REDUCE = "reduce"
+
+        /** The data URI is part of PendingIntent identity. Old views cannot adjust a new timer. */
+        fun adjustment(context: Context, id: Long, extend: Boolean): PendingIntent {
+            val action = if (extend) EXTEND else REDUCE
+            val intent = Intent(context, OverrideActionReceiver::class.java).setAction(action)
+                .setData("mockgps://override/$id/$action".toUri()).putExtra("session", id)
+            return PendingIntent.getBroadcast(context, 2021, intent, PendingIntent.FLAG_IMMUTABLE)
+        }
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra("session", -1)
         when (intent.action) {
-            "extend" -> ControlCenter.adjustOverride(context, id, 300_000)
-            "reduce" -> ControlCenter.adjustOverride(context, id, -300_000)
+            EXTEND -> ControlCenter.adjustOverride(context, id, STEP_MILLIS)
+            REDUCE -> ControlCenter.adjustOverride(context, id, -STEP_MILLIS)
         }
     }
 }

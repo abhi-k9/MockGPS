@@ -75,8 +75,8 @@ class OverrideActivity : AppCompatActivity() {
                 }
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
-        adjustment(R.string.reduce_five_minutes, -300_000)
-        adjustment(R.string.add_five_minutes, 300_000)
+        adjustment(R.string.reduce_five_minutes, -OverrideActionReceiver.STEP_MILLIS)
+        adjustment(R.string.add_five_minutes, OverrideActionReceiver.STEP_MILLIS)
         column.addView(adjust)
         end = button(R.string.end_override) {
             ControlCenter.snapshot(this).temporary?.let { ControlCenter.finishOverride(this, it.id) }

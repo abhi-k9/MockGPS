@@ -15,7 +15,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
-import androidx.core.net.toUri
 import androidx.core.content.ContextCompat
 import dev.burixon.mockgps.core.OperatingMode
 import dev.burixon.mockgps.core.ServiceState
@@ -130,7 +129,9 @@ class MockLocationService : Service() {
     private var lastCleanup: EngineResult? = null
     private var foreground = false
     private var firstInjection = true
-    private var lastNotificationKey: List<Any?>? = null
+    private data class Status(val title: String, val text: String)
+    private data class NotificationKey(val status: Status, val timerId: Long?, val timerEnd: Long?, val limit: Long?)
+    private var lastNotificationKey: NotificationKey? = null
     private var driftPoint: Coordinates? = null
     private var driftBase: Coordinates? = null
     private var nextDriftAt = 0L
@@ -267,7 +268,7 @@ class MockLocationService : Service() {
         lastCleanup = null
         firstInjection = true
         clearDrift()
-        if (!promoteForeground(notification("Starting simulation", "Preparing location simulation."))) return
+        if (!promoteForeground(Status("Starting simulation", "Preparing location simulation."))) return
         // An explicit visible manual start may retain its admitted foreground session too.
         if (AutomationSettings.unattendedEnabled(this)) armed = true
         val latitude = State.getLat(this)
@@ -293,7 +294,7 @@ class MockLocationService : Service() {
         }
     }
 
-    private fun promoteForeground(status: Notification): Boolean {
+    private fun promoteForeground(status: Status): Boolean {
         if (!hasLocationPermission()) {
             armed = false
             fail("LOCATION_PERMISSION_REQUIRED", keepArmed = false)
@@ -306,7 +307,8 @@ class MockLocationService : Service() {
             return false
         }
         return try {
-            startForeground(NOTIFICATION_ID, status, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            startForeground(NOTIFICATION_ID, notification(status), ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+            lastNotificationKey = notificationKey(status)
             foreground = true
             true
         } catch (_: SecurityException) {
@@ -390,41 +392,43 @@ class MockLocationService : Service() {
         ControlCenter.automationArmingChanged(this)
     }
 
-    private fun sessionNotification(): Notification {
+    private fun sessionNotification(): Status {
         val state = ControlCenter.snapshot(this)
         state.temporary?.let { timer ->
-            return notification(if (timer.kind == dev.burixon.mockgps.core.OverrideKind.SIMULATE)
+            return Status(if (timer.kind == dev.burixon.mockgps.core.OverrideKind.SIMULATE)
                 "Temporary simulation" else "Temporary stop",
                 if (state.sessionLimitFirst) getString(R.string.session_limit_first)
                 else "Returns to the updated policy when the timer ends.")
         }
         return when {
             generation >= 0 && state.desired && state.service == ServiceState.INJECTING ->
-                notification("Simulation active", if (route != null) "Playing the saved route." else "Using the selected location.")
+                Status("Simulation active", if (route != null) "Playing the saved route." else "Using the selected location.")
             generation >= 0 && state.desired && state.service == ServiceState.STARTING ->
-                notification("Starting simulation", "Preparing location simulation.")
-            state.service == ServiceState.ERROR || lastCleanup?.cleanupUncertain == true -> notification("Automation needs attention", "Open MockGPS for recovery.")
+                Status("Starting simulation", "Preparing location simulation.")
+            state.service == ServiceState.ERROR || lastCleanup?.cleanupUncertain == true -> Status("Automation needs attention", "Open MockGPS for recovery.")
             generation >= 0 && !state.desired ->
-                notification("Stopping simulation", "Removing the simulated location.")
-            state.mode == OperatingMode.FORCE_REAL -> notification("Automation paused", "Keep stopped is selected.")
-            else -> notification("Automation ready", "Simulation is stopped. Waiting for requests.")
+                Status("Stopping simulation", "Removing the simulated location.")
+            state.mode == OperatingMode.FORCE_REAL -> Status("Automation paused", "Keep stopped is selected.")
+            else -> Status("Automation ready", "Simulation is stopped. Waiting for requests.")
         }
     }
 
-    private fun notification(title: String, text: String): Notification {
+    private fun notificationKey(status: Status): NotificationKey {
+        val state = ControlCenter.snapshot(this)
+        return NotificationKey(status, state.temporary?.id, state.temporary?.endsAtElapsed, state.sessionEndsAtElapsed)
+    }
+
+    private fun notification(status: Status): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, if (ControlCenter.snapshot(this).temporary != null) OverrideActivity::class.java else MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val stop = PendingIntent.getBroadcast(
-            this, 1001, Intent(this, AutomationStopReceiver::class.java).setAction(AutomationStopReceiver.ACTION),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val stop = AutomationStopReceiver.pendingIntent(this)
         val state = ControlCenter.snapshot(this)
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_mock_location)
-            .setContentTitle(title)
-            .setContentText(text)
+            .setContentTitle(status.title)
+            .setContentText(status.text)
             .setContentIntent(open)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setOngoing(true)
@@ -437,24 +441,20 @@ class MockLocationService : Service() {
             .setShowWhen(true).setUsesChronometer(true).setChronometerCountDown(true)
         // Actions must adjust the displayed countdown, never imply that the hard limit can move.
         state.temporary?.takeUnless { state.sessionLimitFirst }?.let { timer ->
-            fun action(action: String, request: Int) = PendingIntent.getBroadcast(this, request,
-                Intent(this, OverrideActionReceiver::class.java).setAction(action)
-                    .setData("mockgps://override/${timer.id}/$action".toUri()).putExtra("session", timer.id),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            builder.addAction(Notification.Action.Builder(null, "−5 min", action("reduce", 2021)).build())
-                .addAction(Notification.Action.Builder(null, "+5 min", action("extend", 2022)).build())
+            builder.addAction(Notification.Action.Builder(null, "−5 min",
+                OverrideActionReceiver.adjustment(this, timer.id, extend = false)).build())
+                .addAction(Notification.Action.Builder(null, "+5 min",
+                    OverrideActionReceiver.adjustment(this, timer.id, extend = true)).build())
         }
         return builder.addAction(Notification.Action.Builder(null, "Force real", stop).build()).build()
     }
 
-    private fun updateNotification(status: Notification): Boolean {
-        val s = ControlCenter.snapshot(this)
-        val key = listOf(status.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
-            status.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(), s.temporary?.id,
-            s.temporary?.endsAtElapsed, s.sessionEndsAtElapsed)
+    private fun updateNotification(status: Status): Boolean {
+        // Compare visible state before building actions or requesting new PendingIntents from Android.
+        val key = notificationKey(status)
         if (key == lastNotificationKey) return true
         return try {
-            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, status)
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(status))
             lastNotificationKey = key
             true
         } catch (_: SecurityException) {
