@@ -8,10 +8,10 @@ const protocol = fs.readFileSync(path.join(__dirname, '../app/src/main/java/dev/
 const apiVersion = Number(protocol.match(/const val API_VERSION = (\d+)/)[1]);
 assert.equal(apiVersion, 3);
 // Globals survive dispatcher calls in Tasker. Locals and the script context belong to one invocation.
-function run(globals, locals = {}) {
+function run(globals, locals = {}, write = (name, value) => { globals[name] = value; }) {
   vm.runInNewContext(source, {
     global: name => globals[name], local: name => locals[name],
-    setGlobal: (name, value) => { globals[name] = value; },
+    setGlobal: write,
     setLocal: (name, value) => { locals[name] = value; },
     Date: { now: () => 1700000000000 }
   });
@@ -34,7 +34,7 @@ for (const command of ['', 'start', 'request_simulation;S.token=bad', 'vehicle_d
 }
 for (const [key, value] of [['MockGPSReady', '0'], ['MockGPSToken', 'bad;S.command=stop'],
   ['MockGpsSeq', ''], ['MockGpsSeq', '-1'], ['MockGpsSeq', '2147483000'],
-  ['MockGpsSeq', '9007199254740993']]) {
+  ['MockGpsSeq', '9007199254740993'], ['MockGpsSeq', ['12']], ['MockGPSToken', ['a'.repeat(64)]]]) {
   const globals = seed(); globals[key] = value; const old = globals.MockGpsSeq;
   const result = run(globals, { par1: 'request_simulation' });
   assert.equal(result.mgps_uri, ''); assert.equal(result.mgps_ready, '0');
@@ -50,9 +50,15 @@ const presetId = '00000000-0000-0000-0000-000000000000';
 const selected = run(presetGlobals, { par1: 'select_preset', par2: presetId });
 assert(selected.mgps_uri.includes(';S.preset_id=' + presetId + ';end'));
 assert.equal(presetGlobals.MockGpsSeq, '13');
-for (const preset of ['', 'bad;S.command=stop', 42]) {
+for (const preset of ['', 'bad;S.command=stop', 42, [presetId]]) {
   const invalid = seed();
   assert.equal(run(invalid, { par1: 'select_preset', par2: preset }).mgps_ready, '0');
   assert.equal(invalid.MockGpsSeq, '12');
+}
+for (const failure of [() => false, () => { throw new Error('write failed'); }]) {
+  const local = { par1: 'request_simulation', mgps_uri: 'stale', mgps_ready: '1' };
+  assert.throws(() => run(seed(), local, failure), /write failed/);
+  assert.equal(local.mgps_ready, '0');
+  assert.equal(local.mgps_uri, '');
 }
 console.log('Tasker dispatcher: command allowlist, typed URI, credentials, counter bounds and read-only status passed.');
