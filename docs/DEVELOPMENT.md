@@ -74,11 +74,18 @@ Run one build script per change. Both include JVM tests and debug lint. A normal
 
 For one combined GitHub check, select the branch in **Actions → Emulator checks → Run workflow** and enable **full_validation**. This adds Tasker checks, JVM tests, debug and release lint, the unsigned release build and a single run of Android storage, manifest and broadcast tests. It does not sign or publish anything. Leave the option off for focused renderer, control and provider checks.
 
-Both options build one x86_64 debug APK pair and share it within the run through the one-day `emulator-apks` artifact. Vulkan and OpenGL run in parallel on separate KVM runners. Each installs only platform tools, the emulator and the Android 17 image (`--emulator-only 37`). The extra build checks in full validation run independently, so Gradle never competes with a software GPU.
+Both options build one debug APK pair and share it within the run through the one-day `emulator-apks` artifact. Focused checks package only x86_64. Full validation packages all four debug architectures to cover the regular Android build too. Vulkan and OpenGL run in parallel on separate KVM runners. Each installs only platform tools, the emulator and the Android 17 image (`--emulator-only 37`).
 
 `scripts/ci-emulator.sh` reduces the Pixel 2 resolution and density together, disables animations and waits for launcher focus before installing the APKs. Each map test asserts the actual renderer. Each group runs once. A failed job reports window focus, Android crashes and ANRs, and the emulator log. Check those diagnostics before attributing a focus failure to the app.
 
-On PR updates and merge commits, `scripts/android-ci-inputs.sh` compares the current tracked files against a successful same-repository PR check. Only Markdown in the project root and `docs/` is excluded. A match skips SDK provisioning and Gradle. Tasker checks still run. Missing metadata, changes to build inputs, manual Android runs and reruns all trigger full validation. Tagged releases always build and test independently. The workflow reads job metadata and never reuses PR build artifacts.
+### When Android CI runs Gradle
+
+Every Android run checks Bash syntax and the Tasker dispatcher. On PRs and pushes, `scripts/android-ci-inputs.sh` skips the SDK and Gradle in two cases.
+
+- The entire change affects only Markdown in the root or `docs/`, the Tasker dispatcher and its tests, or the standalone emulator and signing scripts. This path publishes no build result.
+- A successful same-repository Android PR check, manual Android check or full emulator run recorded identical tracked inputs. This includes fast-forward pushes of a tested branch. CI verifies the input fingerprint in the successful job's metadata. A focused emulator run cannot qualify.
+
+When neither case can be confirmed, Android CI builds and tests normally. Manual Android checks and reruns always build. Only `main` saves Gradle dependencies and tooling for later Android runs. Changes to Gradle scripts, dependency pins or verification metadata invalidate the dependency cache. Rerun the job to bypass the cache. Gradle task-output and configuration caching stay off. Tagged releases always build and test independently.
 
 Provider tests require a disposable emulator and refuse physical phones. Check OEM shortcuts, tiles and notifications separately on the target phone.
 

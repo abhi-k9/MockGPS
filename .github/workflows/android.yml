@@ -33,15 +33,17 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Check for a successful build of these inputs
+      - name: Check whether Gradle needs to run
         id: inputs
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_BEFORE: ${{ github.event.before }}
+          EVENT_BEFORE: ${{ github.event.before }}
         run: scripts/android-ci-inputs.sh
-      - name: Check Tasker dispatcher
-        run: node scripts/test-tasker-dispatch.cjs
-      - if: steps.inputs.outputs.reused != 'true'
+      - name: Check shell syntax and Tasker dispatcher
+        run: |
+          for script in scripts/*.sh; do bash -n "$script"; done
+          node scripts/test-tasker-dispatch.cjs
+      - if: &needs_gradle steps.inputs.outputs.skip == ''
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -56,14 +58,15 @@ jobs:
             gradle/**
             gradlew
       - name: Install verified SDK build prerequisites
-        if: steps.inputs.outputs.reused != 'true'
+        if: *needs_gradle
         run: scripts/setup-android-sdk.sh "$ANDROID_HOME"
       - name: Build debug APK, run JVM tests and lint
-        if: steps.inputs.outputs.reused != 'true'
+        if: *needs_gradle
         # Use the hosted runner's four CPUs and avoid a second JVM for Kotlin.
         env:
           MOCKGPS_GRADLE_WORKERS: '4'
         run: scripts/check-android.sh -Pkotlin.compiler.execution.strategy=in-process
-      # Only a successful check can publish this fingerprint in the job metadata.
+      # Never advertise a build when only the independent scripts were checked.
       - name: Verified Android inputs ${{ steps.inputs.outputs.digest }}
+        if: steps.inputs.outputs.digest != ''
         run: echo "Android checks passed."
