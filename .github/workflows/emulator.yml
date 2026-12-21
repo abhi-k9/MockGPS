@@ -17,80 +17,73 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  renderers:
+  apks:
+    name: Build emulator APKs
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - &java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - name: Install Android 17
-        run: scripts/setup-android-sdk.sh "$ANDROID_HOME" --with-emulator 37
-      - name: Build once and check both renderers
-        shell: bash
-        env:
-          FULL_VALIDATION: ${{ inputs.full_validation }}
+      - &build_sdk
+        name: Install build tools
+        run: scripts/setup-android-sdk.sh "$ANDROID_HOME"
+      - name: Build one x86_64 app and test APK pair
         run: |
-          set -euo pipefail
-          adb start-server
-          if [[ "$FULL_VALIDATION" == true ]]; then
-            node scripts/test-tasker-dispatch.cjs
-            scripts/android-build.sh -Pmockgps.emulatorAbi=x86_64 :app:lintRelease &
-          else
-            ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Pmockgps.emulatorAbi=x86_64 \
-              --dependency-verification=strict --max-workers=2 --console=plain &
-          fi
-          build=$!
-          failed=0
-          check_device() {
-            local name=$1 port=$2 feature=$3 serial="emulator-$2"
-            local log="$RUNNER_TEMP/$name.log"
-            avdmanager create avd \
-              -n "$name" --path "$ANDROID_AVD_HOME/$name.avd" \
-              -k 'system-images;android-37.0;default;x86_64' -d pixel_2 <<< no
-            sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-            # Android 17 needs shared graphics memory for Vulkan and task thumbnails.
-            emulator -avd "$name" -port "$port" -accel on -no-window -no-audio \
-              -no-snapshot -no-boot-anim -gpu swiftshader -cores 2 -memory 3072 \
-              -feature GLDirectMem -feature HasSharedSlotsHostMemoryAllocator \
-              -feature "$feature" > "$log" 2>&1 &
-            local pid=$! deadline=$((SECONDS + 150))
-            until [[ $(timeout 10 adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null) == 1* ]]; do
-              if ! kill -0 "$pid" 2>/dev/null || ((SECONDS >= deadline)); then
-                tail -60 "$log" >&2
-                return 1
-              fi
-              sleep 2
-            done
-            timeout 20 adb -s "$serial" shell svc power stayon true
-            if [[ -n "$build" ]]; then
-              wait "$build"
-              build=''
-            fi
-            echo "::group::$name"
-            timeout 20 adb -s "$serial" shell input keyevent KEYCODE_WAKEUP
-            timeout 20 adb -s "$serial" shell wm dismiss-keyguard
-            if ! MOCKGPS_EXPECT_RENDERER="$name" scripts/check-emulator.sh "$serial" --prebuilt; then
-              failed=1
-              timeout 15 adb -s "$serial" shell dumpsys window | grep mCurrentFocus || true
-              timeout 15 adb -s "$serial" logcat -d -s AndroidRuntime:E TestRunner:E | tail -40 || true
-              tail -20 "$log"
-            fi
-            # Storage and IPC checks are renderer-independent. Run them once against the installed APKs.
-            if [[ "$FULL_VALIDATION" == true && "$name" == VULKAN ]]; then
-              scripts/check-emulator.sh "$serial" --installed boundaries || failed=1
-            fi
-            timeout 15 adb -s "$serial" logcat -d -s MapRenderingTest:I MockGPS:W | tail -12 || true
-            timeout 10 adb -s "$serial" emu kill || kill "$pid" || true
-            wait "$pid" || true
-            echo "::endgroup::"
-          }
-          # Overlap the first boot with Gradle. Two simultaneous software GPUs
-          # compete for CPU and can leave the activity without window focus.
-          check_device VULKAN 5554 Vulkan
-          check_device OPENGL 5556 -Vulkan
-          exit "$failed"
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -Pmockgps.emulatorAbi=x86_64 \
+            --dependency-verification=strict --max-workers=2 --console=plain
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emulator-apks
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+
+  validation:
+    name: JVM, lint, release and Tasker
+    if: inputs.full_validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - name: Check Tasker dispatcher
+        run: node scripts/test-tasker-dispatch.cjs
+      - *java
+      - *build_sdk
+      - name: Run JVM tests, lint both variants and build the unsigned release
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:lintRelease \
+            -Pmockgps.emulatorAbi=x86_64 --dependency-verification=strict --max-workers=2 --console=plain
+
+  renderers:
+    name: Android 17 (${{ matrix.renderer }})
+    needs: apks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [VULKAN, OPENGL]
+    steps:
+      - *checkout
+      - *java
+      - name: Install Android 17 emulator and platform tools
+        run: scripts/setup-android-sdk.sh "$ANDROID_HOME" --emulator-only 37
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: emulator-apks
+          path: app/build/outputs/apk
+      - name: Boot one device and run instrumentation
+        env:
+          MOCKGPS_EXPECT_RENDERER: ${{ matrix.renderer }}
+          FULL_VALIDATION: ${{ inputs.full_validation }}
+        run: scripts/ci-emulator.sh

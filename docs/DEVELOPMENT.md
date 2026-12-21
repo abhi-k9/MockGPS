@@ -74,7 +74,9 @@ Run one build script per change. Both include JVM tests and debug lint. A normal
 
 For one combined GitHub check, select the branch in **Actions → Emulator checks → Run workflow** and enable **full_validation**. This adds Tasker checks, JVM tests, debug and release lint, the unsigned release build and a single run of Android storage, manifest and broadcast tests. It does not sign or publish anything. Leave the option off for focused renderer, control and provider checks.
 
-Both options build one x86_64 APK pair while the first device boots. Each map test asserts the actual renderer. The Vulkan and OpenGL devices run sequentially so their software GPUs do not compete for CPU.
+Both options build one x86_64 debug APK pair and share it within the run through the one-day `emulator-apks` artifact. Vulkan and OpenGL run in parallel on separate KVM runners. Each installs only platform tools, the emulator and the Android 17 image (`--emulator-only 37`). The extra build checks in full validation run independently, so Gradle never competes with a software GPU.
+
+`scripts/ci-emulator.sh` reduces the Pixel 2 resolution and density together, disables animations and waits for launcher focus before installing the APKs. Each map test asserts the actual renderer. Each group runs once. A failed job reports window focus, Android crashes and ANRs, and the emulator log. Check those diagnostics before attributing a focus failure to the app.
 
 On PR updates and merge commits, `scripts/android-ci-inputs.sh` compares the current tracked files against a successful same-repository PR check. Only Markdown in the project root and `docs/` is excluded. A match skips SDK provisioning and Gradle. Tasker checks still run. Missing metadata, changes to build inputs, manual Android runs and reruns all trigger full validation. Tagged releases always build and test independently. The workflow reads job metadata and never reuses PR build artifacts.
 
