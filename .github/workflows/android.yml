@@ -46,12 +46,24 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          # Only main can save dependencies. Reruns start with an empty Gradle home.
+          cache: ${{ github.run_attempt == 1 && 'gradle' || '' }}
+          cache-jdk: false
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          cache-dependency-path: |
+            **/*.gradle.kts
+            gradle.properties
+            gradle/**
+            gradlew
       - name: Install verified SDK build prerequisites
         if: steps.inputs.outputs.reused != 'true'
         run: scripts/setup-android-sdk.sh "$ANDROID_HOME"
       - name: Build debug APK, run JVM tests and lint
         if: steps.inputs.outputs.reused != 'true'
-        run: scripts/check-android.sh
+        # Use the hosted runner's four CPUs and avoid a second JVM for Kotlin.
+        env:
+          MOCKGPS_GRADLE_WORKERS: '4'
+        run: scripts/check-android.sh -Pkotlin.compiler.execution.strategy=in-process
       # Only a successful check can publish this fingerprint in the job metadata.
       - name: Verified Android inputs ${{ steps.inputs.outputs.digest }}
         run: echo "Android checks passed."
