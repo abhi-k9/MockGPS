@@ -3,10 +3,10 @@
 set -euo pipefail
 
 sdk_root=${1:-${ANDROID_HOME:-}}
-with_emulator=${2:-}
+mode=${2:-}
 test_api=${3:-36}
-if [[ -z "$sdk_root" || "$sdk_root" != /* || ( $# -ge 2 && "$with_emulator" != --with-emulator ) || $# -gt 3 ]]; then
-  echo 'Usage: scripts/setup-android-sdk.sh /absolute/sdk/path [--with-emulator [29|36|37]]' >&2
+if [[ "$sdk_root" != /* || ( $# -ge 2 && "$mode" != --with-emulator && "$mode" != --emulator-only ) || $# -gt 3 ]]; then
+  echo 'Usage: scripts/setup-android-sdk.sh /absolute/sdk/path [--with-emulator|--emulator-only [29|36|37]]' >&2
   exit 2
 fi
 # Keep the existing Android 16 image for callers that omit the API. Android 17
@@ -56,12 +56,15 @@ export ANDROID_AVD_HOME="$sdk_root/.android-avd"
 export PATH="$tools_dir/bin:$sdk_root/platform-tools:$sdk_root/emulator:$JAVA_HOME/bin:$PATH"
 mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
 
-source "$(dirname -- "${BASH_SOURCE[0]}")/android-sdk-versions.sh"
-sdk_platform=$(android_version platform)
-sdk_build_tools=$(android_version buildTools)
-sdk_ndk=$(android_version ndk)
-packages=("platforms;android-$sdk_platform" "build-tools;$sdk_build_tools" 'platform-tools' "ndk;$sdk_ndk")
-if [[ "$with_emulator" == --with-emulator ]]; then
+packages=('platform-tools')
+if [[ "$mode" != --emulator-only ]]; then
+  source "$(dirname -- "${BASH_SOURCE[0]}")/android-sdk-versions.sh"
+  sdk_platform=$(android_version platform)
+  sdk_build_tools=$(android_version buildTools)
+  sdk_ndk=$(android_version ndk)
+  packages+=("platforms;android-$sdk_platform" "build-tools;$sdk_build_tools" "ndk;$sdk_ndk")
+fi
+if [[ -n "$mode" ]]; then
   packages+=('emulator' "$image")
 fi
 # sdkmanager refreshes remote indexes even for a no-op install. Only request missing
