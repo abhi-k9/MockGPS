@@ -15,6 +15,12 @@ Add these repository **Actions secrets** in GitHub:
 
 Keep the original keystore and passwords in a secure offline backup. Reuse the same signing certificate for in-place APK updates. Do not commit signing material or put secret values in workflow inputs, issues, or command arguments. Allow GitHub Actions to create releases; the workflow requests `contents: write` only for the release job. Restrict who can push version tags.
 
+## Check the build without publishing
+
+Run `node scripts/test-tasker-dispatch.cjs` and `scripts/check-release.sh` with the [Android build prerequisites](DEVELOPMENT.md) installed. The second command runs JVM tests, debug lint and the minified release build together. Kotlin runs inside Gradle with four workers and a shared heap limit of 4 GiB. The unsigned APK is written to `app/build/outputs/apk/release/app-release-unsigned.apk`.
+
+On GitHub, **Emulator checks** with **full_validation** runs the same command with the additional `:app:lintRelease` task. Neither path needs signing credentials. A version tag runs the checks again on a fresh runner without restoring a shared Gradle cache.
+
 ## Publish
 
 1. Update `versionCode` and `versionName` in `app/build.gradle.kts`. Each update requires a greater version code.

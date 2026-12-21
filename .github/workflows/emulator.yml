@@ -68,9 +68,7 @@ jobs:
         id: inputs
         run: scripts/android-ci-inputs.sh
       - name: Run JVM tests, lint both variants and build the unsigned release
-        run: |
-          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease :app:lintRelease \
-            --dependency-verification=strict --max-workers=2 --console=plain
+        run: scripts/check-release.sh :app:lintRelease
       # Android CI accepts this marker only if the entire workflow succeeded.
       - name: Verified Android inputs ${{ steps.inputs.outputs.digest }}
         run: echo "JVM tests, lint and release build passed."

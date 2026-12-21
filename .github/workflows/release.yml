@@ -30,6 +30,8 @@ jobs:
           if len(versions) != 1 or os.environ['GITHUB_REF_NAME'] != 'v' + versions[0]:
               raise SystemExit('Tag must match the app versionName.')
           PY
+      - name: Check Tasker dispatcher
+        run: node scripts/test-tasker-dispatch.cjs
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
@@ -37,9 +39,7 @@ jobs:
       - name: Install verified SDK build prerequisites
         run: scripts/setup-android-sdk.sh "$ANDROID_HOME"
       - name: Test and build release APK
-        run: |
-          node scripts/test-tasker-dispatch.cjs
-          ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleRelease --dependency-verification=strict --max-workers=2 --console=plain
+        run: scripts/check-release.sh
       - name: Sign and verify release APK
         env:
           MOCKGPS_SIGNING_KEYSTORE_BASE64: ${{ secrets.MOCKGPS_SIGNING_KEYSTORE_BASE64 }}
